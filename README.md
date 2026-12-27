@@ -185,7 +185,7 @@ make coverage
 Testing suite used is [Unity](https://github.com/ThrowTheSwitch/Unity) and LLVM-COV for coverage.
 
 ## Motivation 
-I couldn't find anything similar that could just be a sine wave generator from the command line. After I accomplished that I realised I could make it generate other wave types as well. Then, due to using the WAVE format, it made sense to try and make use of it as much as possible by using different encodings and formats. Overral, I believe it's an interesting implementation of a variety of DSP concepts, and I hope someone can find this as interesting and/or useful as I did!
+I couldn't find anything similar that could just be a sine wave generator from the command line. After I accomplished that I realised I could make it generate other wave types as well. Then, due to using the WAVE format, it made sense to try and make use of it as much as possible by using different encodings and formats. Overall, I believe it's an interesting implementation of a variety of DSP concepts, and I hope someone can find this as interesting and/or as useful as I did!
 
 ## Resources
 Some resources I used to make the project,
@@ -205,5 +205,5 @@ Some resources I used to make the project,
 - [Square Wave](https://en.wikipedia.org/wiki/Square_wave)
 - [Triangle Wave](https://en.wikipedia.org/wiki/Triangle_wave)
 - [Saw Wave](https://en.wikipedia.org/wiki/Sawtooth_wave)
-- [UNSW](https://newt.phys.unsw.edu.au/jw/notes.html).
-- [Lutherie Information](https://www.liutaiomottola.com/formulae/freqtab.htm).
+- [UNSW](https://newt.phys.unsw.edu.au/jw/notes.html)
+- [Lutherie Information](https://www.liutaiomottola.com/formulae/freqtab.htm)

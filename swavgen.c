@@ -1,5 +1,5 @@
 /*
-    swavgen : Simple Wave Generator.
+    swavgen : Simple Wav(e) Generator
     Copyright (C) 2027 Yiannis Michael (ymic9963)
 
     This program is free software: you can redistribute it and/or modify
@@ -18,23 +18,25 @@
 
 #include "swavgen.h"
 
-swavgen_config_t init_config()
+swavgen_config_t init_config(void)
 {
-    swavgen_config_t swavgen_config = {0};
+    swavgen_config_t config = {0};
 
-    swavgen_config.type = SINE;
-    swavgen_config.a = 1.0f;
-    swavgen_config.f_s = 48000;
-    swavgen_config.duration = 1.0f;
-    swavgen_config.T = 1.0f / 440.0f; // 1 / f
-    swavgen_config.channels = 1;
-    swavgen_config.file_name = "";
-    swavgen_config.encoding = WAVE_FORMAT_IEEE_FLOAT;
-    swavgen_config.bytes_per_sample = 8; // default to 64-bit samples
-    swavgen_config.valid_bits = 8 * 8; // bytes_per_sample * 8
-    swavgen_config.representation = SIGNED;
+    config.f = 440.0f;
+    config.type = SINE;
+    config.a = 1.0f;
+    config.f_s = 48000;
+    config.duration = 1.0f;
+    config.T = 1.0f / 440.0f; // 1 / f
+    config.channels = 1;
+    config.filename = "swavgen.wav";
+    config.encoding = WAVE_FORMAT_IEEE_FLOAT;
+    config.bytes_per_sample = 8; // default to 64-bit samples
+    config.valid_bits = 8 * 8; // bytes_per_sample * 8
+    config.representation = SIGNED;
+    config.seed = UINT32_MAX; // initialise the random seed
 
-    return swavgen_config;
+    return config;
 }
 
 DEFINE_PARSER(uint8_t, strtol(optarg, &endptr, 10), UINT8_MAX, 0)       // parse_uint8_t()
@@ -42,24 +44,24 @@ DEFINE_PARSER(uint32_t, strtoul(optarg, &endptr, 10), UINT32_MAX, 0)    // parse
 DEFINE_PARSER(uint64_t, strtoul(optarg, &endptr, 10), UINT64_MAX, 0)    // parse_uint64_t()
 DEFINE_PARSER(float, strtof(optarg, &endptr), FLT_MAX, FLT_MIN)         // parse_float()
 
-DEFINE_SETTER(wave_type, WAVE_TYPES_LEN, "wave type")                       // set_wave_type()
-DEFINE_SETTER(encoding, ENCODINGS_LEN, "encoding")                          // set_encoding()
-DEFINE_SETTER(representation, REPRESENTATIONS_LEN, "binary representation") // set_representation()
-DEFINE_SETTER(note, NOTES_LEN, "note")                                      // set_note()
+DEFINE_SETTER(wave_type, WAVE_TYPES_SIZE, "wave type")                       // set_wave_type()
+DEFINE_SETTER(encoding, ENCODINGS_SIZE, "encoding")                          // set_encoding()
+DEFINE_SETTER(representation, REPRESENTATIONS_SIZE, "binary representation") // set_representation()
+DEFINE_SETTER(note, NOTES_SIZE, "note")                                      // set_note()
 
-int set_channel_mask(char *optarg, channel_mask_t* channel_mask)
+int set_channel_mask(char *_optarg, channel_mask_t* channel_mask)
 {
-    char *channel_mask_token = strtok(optarg, ",.-");
+    char *channel_mask_token = strtok(_optarg, ",");
     uint32_t mask = 0;
 
     while (channel_mask_token != NULL) {
-        for (int i = 0; i < CHANNEL_MASKS_LEN; i++) {
+        for (int i = 0; i < CHANNEL_MASKS_SIZE; i++) {
             if (!(strcmp(channel_masks[i].name, channel_mask_token))) {
-                mask |= channel_masks[i].channel_mask;
+                mask |= channel_masks[i].val;
             }
         }
 
-        channel_mask_token = strtok(NULL, ",.-");
+        channel_mask_token = strtok(NULL, ",");
     }
 
     *channel_mask = mask;
@@ -67,302 +69,352 @@ int set_channel_mask(char *optarg, channel_mask_t* channel_mask)
     return 0;
 }
 
-// TODO: make notes on using strtol(), strtof() etc. for parsing.
-// sscanf() is not a good idea because it skips characters: e.g. 123ab is valid input
-int get_options(int argc, char **argv, swavgen_config_t *swavgen_config)
+int subcmd_convert(char *arg)
+{
+    char *endptr = NULL;
+    float num = strtof(arg, &endptr);
+
+    if (num >= -1.0f && num <= 1.0f) {
+        printf(
+                "Signed 8-bit PCM:    %d\n"
+                "Signed 16-bit PCM:   %d\n"
+                "Signed 24-bit PCM:   %d\n"
+                "Signed 32-bit PCM:   %d\n"
+                "Unsigned 8-bit PCM:  %d\n"
+                "Unsigned 16-bit PCM: %d\n"
+                "Unsigned 24-bit PCM: %d\n"
+                "Unsigned 32-bit PCM: %d\n",
+                convert_double_to_pcm_8bit_signed(num),
+                convert_double_to_pcm_16bit_signed(num),
+                convert_double_to_pcm_24bit_signed(num),
+                convert_double_to_pcm_32bit_signed(num),
+                convert_double_to_pcm_8bit_unsigned(num),
+                convert_double_to_pcm_16bit_unsigned(num),
+                convert_double_to_pcm_24bit_unsigned(num),
+                convert_double_to_pcm_32bit_unsigned(num)
+              );
+        return 0;
+    }
+
+    int16_t num_int16 = (int16_t) num;
+    if (num >= INT16_MIN && num <= INT16_MAX) {
+        printf(
+                "A-law:  %d\n"
+                "Mu-law: %d\n",
+                convert_pcm_16bit_signed_to_a_law(num_int16),
+                convert_pcm_16bit_signed_to_mu_law(num_int16)
+              );
+        return 0;
+    }
+
+    fprintf(stderr, "ERROR: Value is not between -1 and +1 or between %d and %d", INT16_MIN, INT16_MAX);
+
+    return 1;
+}
+
+int get_options(int argc, char **argv, swavgen_config_t *config)
 {
     if (argc == 1) {
         fprintf(stdout, WELCOME_STR);
 
-        return 1;
+        exit(0);
     }
 
-    // TODO: convert subcommand...maybe separate getopt?
     if (!(strcmp("convert", argv[1]))) {
+        if (argc < 3) {
+            fprintf(stderr, "ERROR: Please input a value to convert\n");
 
-        return 1;
+            return 1;
+        }
+
+        return subcmd_convert(argv[2]);
     }
 
     int c = 0;
     while((c = getopt_long(argc, argv,
-                "w:f:e:T:s:d:n:a:l:r:c:o:b:m:p:u:x:qRLvh",
+                "f:w:e:T:s:d:n:a:l:r:c:o:b:m:p:u:xqRLCvh",
                 long_options, NULL)) != -1) {
         switch(c) {
             case 'w':
-                CHECK_RET(set_wave_type(optarg, &swavgen_config->type));
+                CHECK_RET(set_wave_type(optarg, &config->type));
                 break;
             case 'e':
-                CHECK_RET(set_encoding(optarg, &swavgen_config->encoding));
+                CHECK_RET(set_encoding(optarg, &config->encoding));
                 break;
             case 'f':
-                swavgen_config->f = parse_float(optarg);
-                swavgen_config->T = 1.0f / swavgen_config->f;
+                config->f = parse_float(optarg);
+                config->T = 1.0f / config->f;
                 break;
             case 'T':
-                swavgen_config->T = parse_float(optarg);
-                swavgen_config->f = 1 / swavgen_config->T;
+                config->T = parse_float(optarg);
+                config->f = 1 / config->T;
                 break;
             case 's':
-                swavgen_config->f_s = parse_uint32_t(optarg);
+                config->f_s = parse_uint32_t(optarg);
                 break;
             case 'd':
-                swavgen_config->duration = parse_float(optarg);
+                config->duration = parse_float(optarg);
                 break;
             case 'n':
-                swavgen_config->total_number_of_samples = parse_uint64_t(optarg);
+                config->total_number_of_samples = parse_uint64_t(optarg);
                 break;
             case 'a':
-                swavgen_config->a = parse_float(optarg);
+                config->a = parse_float(optarg);
                 break;
             case 'l':
-                swavgen_config->valid_bits = parse_uint8_t(optarg);
-                swavgen_config->bytes_per_sample = swavgen_config->valid_bits / 8; // variable is called bytes but it's inputted as bits.
+                config->valid_bits = parse_uint8_t(optarg);
+                config->bytes_per_sample = (uint8_t) config->valid_bits / 8; // variable is called bytes but it's inputted as bits.
                 break;
             case 'r':
-                CHECK_RET(set_representation(optarg, &swavgen_config->representation));
+                CHECK_RET(set_representation(optarg, &config->representation));
                 break;
             case 'c':
-                swavgen_config->channels = parse_uint8_t(optarg);
+                config->channels = parse_uint8_t(optarg);
                 break;
             case 'm':
-                CHECK_RET(set_channel_mask(optarg, &swavgen_config->channel_mask));
+                CHECK_RET(set_channel_mask(optarg, &config->channel_mask));
                 break;
             case 'o':
-                printf("option -o with value `%s'\n", optarg);
-                break;
-            case 'x':
-                swavgen_config->extensible = true;
-                break;
-            case 'q':
-                swavgen_config->quiet = true;
+                config->filename = optarg;
                 break;
             case 'b':
-                swavgen_config->valid_bits = parse_uint8_t(optarg);
+                config->valid_bits = parse_uint8_t(optarg);
                 break;
             case 'p':
-                swavgen_config->approx = parse_uint64_t(optarg);
+                config->approx = parse_uint64_t(optarg);
                 break;
             case 'u':
-                CHECK_RET(set_note(optarg, (&swavgen_config->note)));
-                swavgen_config->f = swavgen_config->note;
+                CHECK_RET(set_note(optarg, (&config->note)));
+                config->f = config->note;
+                break;
+            case 'S':
+                config->seed = parse_uint32_t(optarg);
                 break;
             case 'R':
-                swavgen_config->raw = true;
+                config->raw = true;
                 break;
             case 'L':
-                swavgen_config->limit = true;
+                config->limiter = true;
+                break;
+            case 'C':
+                print_channel_masks();
+                exit(0);
                 break;
             case 'v':
                 printf(VERSION_STR);
-                return 1;
+                exit(0);
+                break;
             case 'h':
-                output_help();
-                return 1;
+                print_help();
+                exit(0);
+                break;
+            case 'x':
+                config->extensible = true;
+                break;
+            case 'q':
+                config->quiet = true;
+                break;
             case '?':
             default:
                 return 1;
         }
     }
 
-    if (swavgen_config->f == 0) {
-        fprintf(stderr, "ERROR: You must specify the frequency with -f/--frequency or a music note with -u/--note\n");
-
-        return 1;
-    }
-
     /* Need to check if valid bits are not more than 8 * bytes_per_sample
      * Also need to check if settings are used that require the extenisble option
      * */
-    if (swavgen_config->valid_bits > swavgen_config->bytes_per_sample * 8) {
+    if (config->valid_bits > config->bytes_per_sample * 8) {
         fprintf(stderr, "ERROR: Valid bits must not be more than the bits per sample\n");
 
         return 1;
     }
 
-    if (swavgen_config->channel_mask != 0 && swavgen_config->extensible == 0) {
+    if (config->channel_mask != 0 && config->extensible == 0) {
         fprintf(stderr, "ERROR: If using channel masks, the extensible format must be enabled with '-x' or '--extensible'\n");
 
         return 1;
     }
 
-    swavgen_config->total_number_of_samples = swavgen_config->f_s * swavgen_config->duration * swavgen_config->channels;
+    /* Allow for total_number_of_samples overrides */
+    if (config->total_number_of_samples == 0) {
+        config->total_number_of_samples = (size_t) (config->f_s * config->duration * config->channels);
+    }
 
     return 0;
 }
 
-int set_functions(swavgen_config_t *swavgen_config)
+int set_functions(swavgen_config_t *config)
 {
-    if (swavgen_config->approx == 0) {
-        switch (swavgen_config->type) {
+    if (config->approx == 0) {
+        switch (config->type) {
             case SINE:
-                swavgen_config->eqn = &eqn_sine;
+                config->eqn = &eqn_sine;
                 break;
             case SQUARE:
-                swavgen_config->eqn = &eqn_square;
+                config->eqn = &eqn_square;
                 break;
             case TRIANGLE:
-                swavgen_config->eqn = &eqn_triangle;
+                config->eqn = &eqn_triangle;
                 break;
             case SAW:
-                swavgen_config->eqn = &eqn_saw;
+                config->eqn = &eqn_saw;
                 break;
             case RANDOM:
-                swavgen_config->eqn = &eqn_random;
+                config->eqn = &eqn_random;
                 break;
             default:
-                fprintf(stderr, "ERROR: Wave type '%c' not implemented\n", swavgen_config->type);
+                fprintf(stderr, "ERROR: Wave type '%c' not implemented\n", config->type);
 
                 return 1;
         }
     } else {
-        switch (swavgen_config->type) {
+        switch (config->type) {
             case SINE:
-                swavgen_config->eqn = &eqn_sine;
+                config->eqn = &eqn_sine;
                 break;
             case SQUARE:
-                swavgen_config->eqn = &eqn_square_approx;
+                config->eqn = &eqn_square_approx;
                 break;
             case TRIANGLE:
-                swavgen_config->eqn = &eqn_triangle_approx;
+                config->eqn = &eqn_triangle_approx;
                 break;
             case SAW:
-                swavgen_config->eqn = &eqn_saw_approx;
+                config->eqn = &eqn_saw_approx;
                 break;
             case RANDOM:
-                swavgen_config->eqn = &eqn_random;
+                config->eqn = &eqn_random;
                 break;
             default:
-                fprintf(stderr, "ERROR: Wave type '%c' not implemented\n", swavgen_config->type);
+                fprintf(stderr, "ERROR: Wave type '%c' not implemented\n", config->type);
 
                 return 1;
         }
     }
 
-    switch (swavgen_config->encoding) {
+    switch (config->encoding) {
         case WAVE_FORMAT_PCM:
-            swavgen_config->set_header = &set_header_pcm;
-            swavgen_config->write = &write_pcm;
-            swavgen_config->encode = &encode_pcm;
+            config->set_header = &set_header_pcm;
+            config->write = &write_pcm;
+            config->encode = &encode_pcm;
             break;
         case WAVE_FORMAT_IEEE_FLOAT:
-            swavgen_config->set_header = &set_header_ieee_float;
-            swavgen_config->write = &write_non_pcm;
-            swavgen_config->encode = &encode_ieee_float;
+            config->set_header = &set_header_ieee_float;
+            config->write = &write_non_pcm;
+            config->encode = &encode_ieee_float;
             break;
         case WAVE_FORMAT_ALAW:
-            swavgen_config->set_header = &set_header_a_law;
-            swavgen_config->write = &write_non_pcm;
-            swavgen_config->encode = &encode_companding;
+            config->set_header = &set_header_a_law;
+            config->write = &write_non_pcm;
+            config->encode = &encode_companding;
             break;
         case WAVE_FORMAT_MULAW:
-            swavgen_config->set_header = &set_header_mu_law;
-            swavgen_config->write = &write_non_pcm;
-            swavgen_config->encode = &encode_companding;
+            config->set_header = &set_header_mu_law;
+            config->write = &write_non_pcm;
+            config->encode = &encode_companding;
+            break;
+        case WAVE_FORMAT_EXTENSIBLE:
             break;
         default:
-            fprintf(stderr, "ERROR: Encoding '%d' not implemented\n", swavgen_config->encoding);
+            fprintf(stderr, "ERROR: Encoding '%d' not implemented\n", config->encoding);
 
             return 1;
     }
 
-    if (swavgen_config->extensible) {
-        swavgen_config->set_header = &set_header_extensible;
-        swavgen_config->write = &write_extensible;
+    if (config->extensible) {
+        config->set_header = &set_header_extensible;
+        config->write = &write_extensible;
     }
 
-    if (swavgen_config->raw) {
-        swavgen_config->write = &write_raw;
+    if (config->raw) {
+        config->write = &write_raw;
     }
 
     return 0;
 }
 
-void wave_generator(swavgen_config_t *swavgen_config, double **samples)
+void wave_generator(swavgen_config_t *config, double **samples)
 {
-    *samples = calloc(swavgen_config->total_number_of_samples, sizeof(double));
+    *samples = calloc(config->total_number_of_samples, sizeof(double));
 
-    for (size_t n = 0; n < swavgen_config->total_number_of_samples; n++) {
-        (*samples)[n] = swavgen_config->eqn(swavgen_config, n, (size_t) NULL);
+    for (size_t n = 0; n < config->total_number_of_samples; n++) {
+        (*samples)[n] = config->eqn(config, n, (size_t) NULL);
     }
 }
 
-static inline double eqn_sine(swavgen_config_t *swavgen_config, size_t n, size_t k)
+static inline double eqn_sine(swavgen_config_t *config, size_t n, size_t k)
 {
     (void) k; // unused
 
     // a * sine(2pi * f * n / (f_s * ch)
-    return swavgen_config->a * sin((2 * M_PI * swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels)));
+    return config->a * sin((2 * M_PI * config->f * (double) n / (config->f_s * config->channels)));
 }
 
-
-static inline double eqn_square(swavgen_config_t *swavgen_config, size_t n, size_t k)
+static inline double eqn_square(swavgen_config_t *config, size_t n, size_t k)
 {
     (void) k; // unused
 
     // a * sgn(sine(2pi * f * n / (f_s * ch))
-    return swavgen_config->a * (double) sgn(sin(2 * M_PI * swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels)));
+    return config->a * (double) sgn(sin(2 * M_PI * config->f * (double) n / (config->f_s * config->channels)));
 }
 
 /* Two implementations unsure which one is better */
-static inline double eqn_triangle(swavgen_config_t *swavgen_config, size_t n, size_t k)
+static inline double eqn_triangle(swavgen_config_t *config, size_t n, size_t k)
 {
     (void) k; // unused
 
     // (2 * a / pi) * asin(sin(2 * pi * f * n / (f_s * ch)))
-    return (2 * swavgen_config->a / M_PI) * asin(sin(2 * M_PI * swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels)));
-    /* return swavgen_config->a * (4 * fabs(((double)swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels)) - (int)(((double)swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels)) + 0.5f )) - 1); */
+    return (2 * config->a / M_PI) * asin(sin(2 * M_PI * config->f * (double) n / (config->f_s * config->channels)));
+    /* return config->a * (4 * fabs(((double)config->f * n / (config->f_s * config->channels)) - (int)(((double)config->f * n / (config->f_s * config->channels)) + 0.5f )) - 1); */
 }
 
 /* Two implementations unsure which one is better */
-static inline double eqn_saw(swavgen_config_t *swavgen_config, size_t n, size_t k)
+static inline double eqn_saw(swavgen_config_t *config, size_t n, size_t k)
 {
     (void) k; // unused
 
     // a * (2 * (( f * n / (f_s * channels)) - (0.5f + ( f * n / (f_s * channels)))));
-    return swavgen_config->a * (2 * (((double) swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels)) - (int) (0.5f + ((double) swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels)))));
-    /* return swavgen_config->a * (((double)swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels)) - (int)((double)swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels))); */
+    return config->a * (2 * (((double) config->f * (double) n / (config->f_s * config->channels)) - (int) (0.5f + ((double) config->f * (double) n / (config->f_s * config->channels)))));
+    /* return config->a * (((double)config->f * n / (config->f_s * config->channels)) - (int)((double)config->f * n / (config->f_s * config->channels))); */
 }
 
-// TODO: option for seed
-static inline double eqn_random(swavgen_config_t *swavgen_config, size_t n, size_t k)
+static inline double eqn_random(swavgen_config_t *config, size_t n, size_t k)
 {
-    (void) swavgen_config; // unused
-    (void) n;
+    (void) n; // unused
     (void) k;
 
-    srand(time(NULL)); // Initialise the random seed based on the current time
+    srand(config->seed);
 
     return (2 * (double) rand() / RAND_MAX) - 1;
 }
 
-void wave_generator_approx(swavgen_config_t *swavgen_config, double **samples)
+void wave_generator_approx(swavgen_config_t *config, double **samples)
 {
-    *samples = calloc(swavgen_config->total_number_of_samples, sizeof(double));
+    *samples = calloc(config->total_number_of_samples, sizeof(double));
 
-    for (uint64_t k = 1; k <= swavgen_config->approx; k++) {
-        for (size_t n = 0; n < swavgen_config->total_number_of_samples; n++) {
-            (*samples)[n] += swavgen_config->eqn(swavgen_config, n, k);
+    for (uint64_t k = 1; k <= config->approx; k++) {
+        for (size_t n = 0; n < config->total_number_of_samples; n++) {
+            (*samples)[n] += config->eqn(config, n, k);
         } 
     }
 }
 
-static inline double eqn_square_approx(swavgen_config_t *swavgen_config, size_t n, size_t k)
+static inline double eqn_square_approx(swavgen_config_t *config, size_t n, size_t k)
 {
-    return swavgen_config->a * sin(2 * M_PI * (2 * k + 1) * swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels)) / (2 * k + 1);
+    return config->a * sin(2 * M_PI * (2 * (double) k + 1) * config->f * (double) n / (config->f_s * config->channels)) / (2 * (double) k + 1);
 }
 
-static inline double eqn_triangle_approx(swavgen_config_t *swavgen_config, size_t n, size_t k)
+static inline double eqn_triangle_approx(swavgen_config_t *config, size_t n, size_t k)
 {
-    return swavgen_config->a * 8 * pow(-1, k) * sin(2 * M_PI * (2 * k + 1) * swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels)) / pow((2 * k + 1) * M_PI, 2);
+    return config->a * 8 * pow(-1, (double) k) * sin(2 * M_PI * (2 * (double) k + 1) * config->f * (double) n / (config->f_s * config->channels)) / pow((2 * (double) k + 1) * M_PI, 2);
 }
 
-static inline double eqn_saw_approx(swavgen_config_t *swavgen_config, size_t n, size_t k)
+static inline double eqn_saw_approx(swavgen_config_t *config, size_t n, size_t k)
 {
-    return -2 * swavgen_config->a * pow(-1, k) * sin(2 * M_PI * k * swavgen_config->f * n / (swavgen_config->f_s * swavgen_config->channels)) / (k * M_PI);
+    return -2 * config->a * pow(-1, (double) k) * sin(2 * M_PI * (double) k * config->f * (double) n / (config->f_s * config->channels)) / ((double) k * M_PI);
     //FIX: Encoding causes some samples to flip around, PCM encoding expects values of -1 to 1. Use float if that is not desired, but higher harmonics fix the issue, or amplitude = 0.5.
 }
 
-static inline void limit(double **samples, size_t N)
+static inline void limiter(double **samples, size_t N)
 {
     for (size_t n = 0; n < N; n++) {
         if ((*samples)[n] > 1.0f) {
@@ -380,17 +432,17 @@ static inline int8_t sgn(double x)
     return x >= 0 ? 1 : -1;
 }
 
-int fwrite_data(FILE *file, void *encoded_samples, swavgen_config_t *swavgen_config)
+int fwrite_data(FILE *file, void *encoded_samples, swavgen_config_t *config)
 {
-    if (swavgen_config->bytes_per_sample == 3) {
+    if (config->bytes_per_sample == 3) {
         int32_t val;
 
-        for (size_t n = 0; n < swavgen_config->total_number_of_samples; n++) {
+        for (size_t n = 0; n < config->total_number_of_samples; n++) {
             val = ((int32_t*) encoded_samples)[n];
             CHECK_WRITE(fwrite(&val, 3, 1, file), 1);
         }
     } else {
-        CHECK_WRITE(fwrite(encoded_samples, swavgen_config->total_number_of_samples * swavgen_config->bytes_per_sample * swavgen_config->channels, 1, file), 1);
+        CHECK_WRITE(fwrite(encoded_samples, config->total_number_of_samples * config->bytes_per_sample, 1, file), 1);
     }
 
     return 0;
@@ -408,22 +460,22 @@ DEFINE_CONVERTER_PCM_UNSIGNED(32) // convert_double_to_pcm_32bit_unsigned()
 int32_t convert_double_to_pcm_24bit_signed(double sample)
 {
     if (sample >= 0) {
-        return INT24_MAX * sample;
+        return (int32_t) (INT24_MAX * sample);
     } else {
-        return INT24_MIN * sample;
+        return (int32_t) (INT24_MIN * sample);
     }
 }
 
 uint32_t convert_double_to_pcm_24bit_unsigned(double sample)
 {
     if (sample >= 0) {
-        return ((UINT24_MAX - 1) * 0.5 * sample) + (UINT24_MAX + 1) * 0.5;
+        return (uint32_t) (((UINT24_MAX - 1) * 0.5 * sample) + (UINT24_MAX + 1) * 0.5);
     } else {
-        return ((UINT24_MAX - 1) * 0.5 * sample) + (UINT24_MAX - 1) * 0.5;
+        return (uint32_t) (((UINT24_MAX - 1) * 0.5 * sample) + (UINT24_MAX - 1) * 0.5);
     }
 }
 
-void set_header_pcm(swavgen_config_t *swavgen_config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+void set_header_pcm(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     (void) fact_chunk;
 
@@ -434,40 +486,40 @@ void set_header_pcm(swavgen_config_t *swavgen_config, riff_chunk_t *riff_chunk, 
     /* Format Chunk */
     memcpy(fmt_chunk->chunkID, "fmt ", 4);
     fmt_chunk->chunk_size = 16;
-    fmt_chunk->wFormatTag = swavgen_config->encoding;
-    fmt_chunk->nChannels = swavgen_config->channels;
-    fmt_chunk->nSamplesPerSec = swavgen_config->f_s;
-    fmt_chunk->nAvgBytesPerSec = swavgen_config->f_s * swavgen_config->channels * swavgen_config->bytes_per_sample;
-    fmt_chunk->nBlockAlign = swavgen_config->channels * swavgen_config->bytes_per_sample;
-    fmt_chunk->wBitsPerSample = 8 * swavgen_config->bytes_per_sample;
+    fmt_chunk->wFormatTag = (uint16_t) config->encoding;
+    fmt_chunk->nChannels = config->channels;
+    fmt_chunk->nSamplesPerSec = config->f_s;
+    fmt_chunk->nAvgBytesPerSec = config->f_s * config->channels * config->bytes_per_sample;
+    fmt_chunk->nBlockAlign = config->channels * config->bytes_per_sample;
+    fmt_chunk->wBitsPerSample = (uint32_t) 8 * config->bytes_per_sample;
 
     /* Data Chunk */
     memcpy(data_chunk->chunkID, "data", 4);
-    data_chunk->chunk_size = swavgen_config->bytes_per_sample * swavgen_config->total_number_of_samples;
+    data_chunk->chunk_size = (uint32_t) (config->bytes_per_sample * config->total_number_of_samples);
 
     /* Check if padding is necessary */
     if (data_chunk->chunk_size % 2 != 0) {
-        swavgen_config->padding = 1;
+        config->padding = 1;
     }
 }
 
-int encode_pcm(double *samples, void **encoded_samples, swavgen_config_t *swavgen_config)
+int encode_pcm(double *samples, void **encoded_samples, swavgen_config_t *config)
 {
-    switch (swavgen_config->representation) {
+    switch (config->representation) {
         case SIGNED:
 
-            switch (swavgen_config->bytes_per_sample) {
+            switch (config->bytes_per_sample) {
                 case 1:
-                    encode_pcm_8bit_signed(samples, encoded_samples, swavgen_config);
+                    encode_pcm_8bit_signed(samples, encoded_samples, config);
                     break;
                 case 2:
-                    encode_pcm_16bit_signed(samples, encoded_samples, swavgen_config);
+                    encode_pcm_16bit_signed(samples, encoded_samples, config);
                     break;
                 case 3:
-                    encode_pcm_24bit_signed(samples, encoded_samples, swavgen_config);
+                    encode_pcm_24bit_signed(samples, encoded_samples, config);
                     break;
                 case 4:
-                    encode_pcm_32bit_signed(samples, encoded_samples, swavgen_config);
+                    encode_pcm_32bit_signed(samples, encoded_samples, config);
                     break;
                 default:
                     fprintf(stderr, "ERROR: Sample bits must be 8, 16, 24, or 32 for PCM. Please specify with '-l' or '--sample-length'\n");
@@ -478,18 +530,18 @@ int encode_pcm(double *samples, void **encoded_samples, swavgen_config_t *swavge
             break;
         case UNSIGNED:
 
-            switch (swavgen_config->bytes_per_sample) {
+            switch (config->bytes_per_sample) {
                 case 1:
-                    encode_pcm_8bit_unsigned(samples, encoded_samples, swavgen_config);
+                    encode_pcm_8bit_unsigned(samples, encoded_samples, config);
                     break;
                 case 2:
-                    encode_pcm_16bit_unsigned(samples, encoded_samples, swavgen_config);
+                    encode_pcm_16bit_unsigned(samples, encoded_samples, config);
                     break;
                 case 3:
-                    encode_pcm_24bit_unsigned(samples, encoded_samples, swavgen_config);
+                    encode_pcm_24bit_unsigned(samples, encoded_samples, config);
                     break;
                 case 4:
-                    encode_pcm_32bit_unsigned(samples, encoded_samples, swavgen_config);
+                    encode_pcm_32bit_unsigned(samples, encoded_samples, config);
                     break;
                 default:
                     fprintf(stderr, "ERROR: Sample bits must be 8, 16, 24, or 32 for PCM. Please specify with '-l' or '--sample-length'\n");
@@ -515,25 +567,25 @@ DEFINE_ENCODER_PCM_UNSIGNED(8)  // encode_pcm_8bit_unsigned()
 DEFINE_ENCODER_PCM_UNSIGNED(16) // encode_pcm_16bit_unsigned()
 DEFINE_ENCODER_PCM_UNSIGNED(32) // encode_pcm_32bit_unsigned()
                            
-void encode_pcm_24bit_signed(double *samples, void **encoded_samples, swavgen_config_t *swavgen_config)
+void encode_pcm_24bit_signed(double *samples, void **encoded_samples, swavgen_config_t *config)
 {
-    *encoded_samples = (int32_t*) calloc(swavgen_config->total_number_of_samples, sizeof(int32_t));
+    *encoded_samples = (int32_t*) calloc(config->total_number_of_samples, sizeof(int32_t));
 
-    for (size_t n = 0; n < swavgen_config->total_number_of_samples; n++) {
+    for (size_t n = 0; n < config->total_number_of_samples; n++) {
         ((int32_t*) *encoded_samples)[n] = convert_double_to_pcm_24bit_signed(samples[n]);
     }
 }
 
-void encode_pcm_24bit_unsigned(double *samples, void **encoded_samples, swavgen_config_t *swavgen_config)
+void encode_pcm_24bit_unsigned(double *samples, void **encoded_samples, swavgen_config_t *config)
 {
-    *encoded_samples = (uint32_t*) calloc(swavgen_config->total_number_of_samples, sizeof(uint32_t));
+    *encoded_samples = (uint32_t*) calloc(config->total_number_of_samples, sizeof(uint32_t));
 
-    for (size_t n = 0; n < swavgen_config->total_number_of_samples; n++) {
+    for (size_t n = 0; n < config->total_number_of_samples; n++) {
         ((uint32_t*) *encoded_samples)[n] = convert_double_to_pcm_24bit_unsigned(samples[n]);
     }
 }
 
-void set_header_ieee_float(swavgen_config_t *swavgen_config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+void set_header_ieee_float(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     /* RIFF Chunk */
     memcpy(riff_chunk->chunkID, "RIFF", 4);
@@ -542,37 +594,37 @@ void set_header_ieee_float(swavgen_config_t *swavgen_config, riff_chunk_t *riff_
     /* Format Chunk */
     memcpy(fmt_chunk->chunkID, "fmt ", 4);
     fmt_chunk->chunk_size = 18;
-    fmt_chunk->wFormatTag = swavgen_config->encoding;
-    fmt_chunk->nChannels = swavgen_config->channels;
-    fmt_chunk->nSamplesPerSec = swavgen_config->f_s;
-    fmt_chunk->nAvgBytesPerSec = swavgen_config->f_s * swavgen_config->channels * swavgen_config->bytes_per_sample;
-    fmt_chunk->nBlockAlign = swavgen_config->channels * swavgen_config->bytes_per_sample;
-    fmt_chunk->wBitsPerSample = 8 * swavgen_config->bytes_per_sample;
+    fmt_chunk->wFormatTag = (uint16_t) config->encoding;
+    fmt_chunk->nChannels = config->channels;
+    fmt_chunk->nSamplesPerSec = config->f_s;
+    fmt_chunk->nAvgBytesPerSec = config->f_s * config->channels * config->bytes_per_sample;
+    fmt_chunk->nBlockAlign = config->channels * config->bytes_per_sample;
+    fmt_chunk->wBitsPerSample = 8 * config->bytes_per_sample;
     fmt_chunk->cbSize = 0;
 
     /* Fact Chunk */
     memcpy(fact_chunk->chunkID, "fact", 4);
     fact_chunk->chunk_size = 4;
-    fact_chunk->dwSampleLength = swavgen_config->total_number_of_samples;
+    fact_chunk->dwSampleLength = (uint32_t) config->total_number_of_samples;
 
     /* Data Chunk */
     memcpy(data_chunk->chunkID, "data", 4);
-    data_chunk->chunk_size = swavgen_config->bytes_per_sample * swavgen_config->total_number_of_samples;
+    data_chunk->chunk_size = (uint32_t) (config->bytes_per_sample * config->total_number_of_samples);
 
     /* Check if padding is necessary */
     if (data_chunk->chunk_size % 2 != 0) {
-        swavgen_config->padding = 1;
+        config->padding = 1;
     }
 }
 
-int encode_ieee_float(double *samples, void **encoded_samples, swavgen_config_t *swavgen_config)
+int encode_ieee_float(double *samples, void **encoded_samples, swavgen_config_t *config)
 {
-    switch (swavgen_config->bytes_per_sample) {
+    switch (config->bytes_per_sample) {
         case 4:
-            encode_ieee_float_32bit(samples, encoded_samples, swavgen_config);
+            encode_ieee_float_32bit(samples, encoded_samples, config);
             break;
         case 8:
-            encode_ieee_float_64bit(samples, encoded_samples, swavgen_config);
+            encode_ieee_float_64bit(samples, encoded_samples, config);
             break;
         default:
             fprintf(stderr, "ERROR: Sample bits must be 32 or 64 for float format. Please specify with '-l' or '--sample-length'\n");
@@ -583,25 +635,25 @@ int encode_ieee_float(double *samples, void **encoded_samples, swavgen_config_t 
     return 0;
 }
 
-void encode_ieee_float_32bit(double *samples, void **encoded_samples, swavgen_config_t *swavgen_config)
+void encode_ieee_float_32bit(double *samples, void **encoded_samples, swavgen_config_t *config)
 {
-    *encoded_samples = (float*) calloc(swavgen_config->total_number_of_samples, sizeof(float));
+    *encoded_samples = (float*) calloc(config->total_number_of_samples, sizeof(float));
 
-    for (size_t n = 0; n < swavgen_config->total_number_of_samples; n++) {
+    for (size_t n = 0; n < config->total_number_of_samples; n++) {
         ((float*) *encoded_samples)[n] = (float) samples[n];
     }
 }
 
-void encode_ieee_float_64bit(double *samples, void **encoded_samples, swavgen_config_t *swavgen_config)
+void encode_ieee_float_64bit(double *samples, void **encoded_samples, swavgen_config_t *config)
 {
-    *encoded_samples = (double*) calloc(swavgen_config->total_number_of_samples, sizeof(double));
+    *encoded_samples = (double*) calloc(config->total_number_of_samples, sizeof(double));
 
-    for (size_t n = 0; n < swavgen_config->total_number_of_samples; n++) {
+    for (size_t n = 0; n < config->total_number_of_samples; n++) {
         ((double*) *encoded_samples)[n] = samples[n];
     }
 }
 
-void set_header_a_law(swavgen_config_t *swavgen_config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+void set_header_a_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     /* RIFF Chunk */
     memcpy(riff_chunk->chunkID, "RIFF", 4);
@@ -610,26 +662,26 @@ void set_header_a_law(swavgen_config_t *swavgen_config, riff_chunk_t *riff_chunk
     /* Format Chunk */
     memcpy(fmt_chunk->chunkID, "fmt ", 4);
     fmt_chunk->chunk_size = 18;
-    fmt_chunk->wFormatTag = swavgen_config->encoding;
-    fmt_chunk->nChannels = swavgen_config->channels;
-    fmt_chunk->nSamplesPerSec = swavgen_config->f_s;
-    fmt_chunk->nAvgBytesPerSec = swavgen_config->f_s * swavgen_config->channels * swavgen_config->bytes_per_sample; // 8 bit data
-    fmt_chunk->nBlockAlign = swavgen_config->channels * swavgen_config->bytes_per_sample;
-    fmt_chunk->wBitsPerSample = 8 * swavgen_config->bytes_per_sample;
+    fmt_chunk->wFormatTag = (uint16_t) config->encoding;
+    fmt_chunk->nChannels = config->channels;
+    fmt_chunk->nSamplesPerSec = config->f_s;
+    fmt_chunk->nAvgBytesPerSec = config->f_s * config->channels * config->bytes_per_sample; // 8 bit data
+    fmt_chunk->nBlockAlign = config->channels * config->bytes_per_sample;
+    fmt_chunk->wBitsPerSample = 8 * config->bytes_per_sample;
     fmt_chunk->cbSize = 0;
 
     /* Fact Chunk */
     memcpy(fact_chunk->chunkID, "fact", 4);
     fact_chunk->chunk_size = 4;
-    fact_chunk->dwSampleLength = swavgen_config->total_number_of_samples;
+    fact_chunk->dwSampleLength = (uint32_t) config->total_number_of_samples;
 
     /* Data Chunk */
     memcpy(data_chunk->chunkID, "data", 4);
-    data_chunk->chunk_size = swavgen_config->bytes_per_sample * swavgen_config->total_number_of_samples;
+    data_chunk->chunk_size = (uint32_t) (config->bytes_per_sample * config->total_number_of_samples);
 
     /* Check if padding is necessary */
     if (data_chunk->chunk_size % 2 != 0) {
-        swavgen_config->padding = 1;
+        config->padding = 1;
     }
 }
 
@@ -659,23 +711,23 @@ int8_t convert_pcm_16bit_signed_to_a_law(int16_t x)
     if (x >= 0)
         ix |= (0x0080);           /* add sign bit */
 
-    out = ix ^ (0x0055);  /* toggle even bits */
+    out = (int8_t) (ix ^ (0x0055));  /* toggle even bits */
 
     return out;
 }
 
-void encode_a_law(double *samples, void **encoded_samples, swavgen_config_t *swavgen_config)
+void encode_a_law(double *samples, void **encoded_samples, swavgen_config_t *config)
 {
     int16_t pcm_sample;
-    *encoded_samples = (int8_t*) calloc(swavgen_config->total_number_of_samples, sizeof(int8_t));
+    *encoded_samples = (int8_t*) calloc(config->total_number_of_samples, sizeof(int8_t));
 
-    for (size_t n = 0; n < swavgen_config->total_number_of_samples; n++) {
+    for (size_t n = 0; n < config->total_number_of_samples; n++) {
         pcm_sample = convert_double_to_pcm_16bit_signed(samples[n]);
         ((int8_t*) *encoded_samples)[n] = convert_pcm_16bit_signed_to_a_law(pcm_sample);
     }
 }
 
-void set_header_mu_law(swavgen_config_t *swavgen_config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+void set_header_mu_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
 
     /* RIFF Chunk */
@@ -685,26 +737,26 @@ void set_header_mu_law(swavgen_config_t *swavgen_config, riff_chunk_t *riff_chun
     /* Format Chunk */
     memcpy(fmt_chunk->chunkID, "fmt ", 4);
     fmt_chunk->chunk_size = 18;
-    fmt_chunk->wFormatTag = swavgen_config->encoding;
-    fmt_chunk->nChannels = swavgen_config->channels;
-    fmt_chunk->nSamplesPerSec = swavgen_config->f_s;
-    fmt_chunk->nAvgBytesPerSec = swavgen_config->f_s * swavgen_config->channels * swavgen_config->bytes_per_sample;
-    fmt_chunk->nBlockAlign = swavgen_config->channels * swavgen_config->bytes_per_sample;
-    fmt_chunk->wBitsPerSample = 8 * swavgen_config->bytes_per_sample;
+    fmt_chunk->wFormatTag = (uint16_t) config->encoding;
+    fmt_chunk->nChannels = config->channels;
+    fmt_chunk->nSamplesPerSec = config->f_s;
+    fmt_chunk->nAvgBytesPerSec = config->f_s * config->channels * config->bytes_per_sample;
+    fmt_chunk->nBlockAlign = config->channels * config->bytes_per_sample;
+    fmt_chunk->wBitsPerSample = 8 * config->bytes_per_sample;
     fmt_chunk->cbSize = 0;
 
     /* Fact Chunk */
     memcpy(fact_chunk->chunkID, "fact", 4);
     fact_chunk->chunk_size = 4;
-    fact_chunk->dwSampleLength = swavgen_config->total_number_of_samples;
+    fact_chunk->dwSampleLength = (uint32_t) config->total_number_of_samples;
 
     /* Data Chunk */
     memcpy(data_chunk->chunkID, "data", 4);
-    data_chunk->chunk_size = swavgen_config->bytes_per_sample * swavgen_config->total_number_of_samples;
+    data_chunk->chunk_size = (uint32_t) (config->bytes_per_sample * config->total_number_of_samples);
 
     /* Check if padding is necessary */
     if (data_chunk->chunk_size % 2 != 0) {
-        swavgen_config->padding = 1;
+        config->padding = 1;
     }
 }
 
@@ -741,48 +793,51 @@ int8_t convert_pcm_16bit_signed_to_mu_law(int16_t x)
     low_nibble = (0x000F) - low_nibble;
 
     /* Joining the high-nibble and the low-nibble of the log PCM sample */
-    out = (high_nibble << 4) | low_nibble;
+    out = (int16_t) ((high_nibble << 4) | low_nibble);
 
     /* Add sign bit */
     if (x >= 0)
         out = out | (0x0080);
 
-    return out;
+    return (int8_t) out;
 }
 
-void encode_mu_law(double *samples, void **encoded_samples, swavgen_config_t *swavgen_config)
+void encode_mu_law(double *samples, void **encoded_samples, swavgen_config_t *config)
 {
     int16_t pcm_sample;
-    *encoded_samples = (int8_t*) calloc(swavgen_config->total_number_of_samples, sizeof(int8_t));
+    *encoded_samples = (int8_t*) calloc(config->total_number_of_samples, sizeof(int8_t));
 
-    for (size_t n = 0; n < swavgen_config->total_number_of_samples; n++) {
+    for (size_t n = 0; n < config->total_number_of_samples; n++) {
         pcm_sample = convert_double_to_pcm_16bit_signed(samples[n]);
         ((int8_t*) *encoded_samples)[n] = convert_pcm_16bit_signed_to_mu_law(pcm_sample);
     }
 }
 
-int encode_companding(double *samples, void **encoded_samples, swavgen_config_t *swavgen_config)
+int encode_companding(double *samples, void **encoded_samples, swavgen_config_t *config)
 {
-    switch (swavgen_config->encoding) {
+    switch (config->encoding) {
         case WAVE_FORMAT_ALAW:
-            encode_a_law(samples, encoded_samples, swavgen_config);
+            encode_a_law(samples, encoded_samples, config);
             break;
         case WAVE_FORMAT_MULAW:
-            encode_mu_law(samples, encoded_samples, swavgen_config);
+            encode_mu_law(samples, encoded_samples, config);
             break;
+        case WAVE_FORMAT_PCM:
+        case WAVE_FORMAT_IEEE_FLOAT:
+        case WAVE_FORMAT_EXTENSIBLE:
         default:
             return 1;
     }
 
-    if (swavgen_config->bytes_per_sample != 1) {
+    if (config->bytes_per_sample != 1) {
         fprintf(stdout, "Program defaulted to 8 sample bits. No other option available for A-law/Mu-law\n");
-        swavgen_config->bytes_per_sample = 1;
+        config->bytes_per_sample = 1;
     }
 
     return 0;
 }
 
-void set_header_extensible(swavgen_config_t *swavgen_config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+void set_header_extensible(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     /* RIFF Chunk */
     memcpy(riff_chunk->chunkID, "RIFF", 4);
@@ -792,33 +847,33 @@ void set_header_extensible(swavgen_config_t *swavgen_config, riff_chunk_t *riff_
     memcpy(fmt_chunk->chunkID, "fmt ", 4);
     fmt_chunk->chunk_size = 40;
     fmt_chunk->wFormatTag = WAVE_FORMAT_EXTENSIBLE;
-    fmt_chunk->nChannels = swavgen_config->channels;
-    fmt_chunk->nSamplesPerSec = swavgen_config->f_s;
-    fmt_chunk->nAvgBytesPerSec = swavgen_config->f_s * swavgen_config->channels * swavgen_config->bytes_per_sample;
-    fmt_chunk->nBlockAlign = swavgen_config->channels * swavgen_config->bytes_per_sample;
-    fmt_chunk->wBitsPerSample = 8 * swavgen_config->bytes_per_sample;
+    fmt_chunk->nChannels = config->channels;
+    fmt_chunk->nSamplesPerSec = config->f_s;
+    fmt_chunk->nAvgBytesPerSec = config->f_s * config->channels * config->bytes_per_sample;
+    fmt_chunk->nBlockAlign = config->channels * config->bytes_per_sample;
+    fmt_chunk->wBitsPerSample = 8 * config->bytes_per_sample;
     fmt_chunk->cbSize = 22;
-    fmt_chunk->wValidBitsPerSample = swavgen_config->valid_bits;
-    fmt_chunk->dwChannelMask = swavgen_config->channel_mask; // from 0 to 4 294 967 295
+    fmt_chunk->wValidBitsPerSample = config->valid_bits;
+    fmt_chunk->dwChannelMask = config->channel_mask; // from 0 to 4 294 967 295
     memcpy(fmt_chunk->SubFormat, "xx\x00\x00\x00\x00\x10\x00\x80\x00\x00\xAA\x00\x38\x9B\x71", 16); // xx gets replaced with the next line.
-    memcpy(fmt_chunk->SubFormat, &swavgen_config->encoding, 2);
+    memcpy(fmt_chunk->SubFormat, &config->encoding, 2);
 
     /* Fact Chunk */
     memcpy(fact_chunk->chunkID, "fact", 4);
     fact_chunk->chunk_size = 4;
-    fact_chunk->dwSampleLength = swavgen_config->total_number_of_samples;
+    fact_chunk->dwSampleLength = (uint32_t) config->total_number_of_samples;
 
     /* Data Chunk */
     memcpy(data_chunk->chunkID, "data", 4);
-    data_chunk->chunk_size = swavgen_config->bytes_per_sample * swavgen_config->total_number_of_samples;
+    data_chunk->chunk_size = (uint32_t) (config->bytes_per_sample * config->total_number_of_samples);
 
     /* Check if padding is necessary */
     if (data_chunk->chunk_size % 2 != 0) {
-        swavgen_config->padding = 1;
+        config->padding = 1;
     }
 }
 
-int write_pcm(FILE *file, void *encoded_samples, swavgen_config_t *swavgen_config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_pcm(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     (void) fact_chunk;
 
@@ -827,15 +882,15 @@ int write_pcm(FILE *file, void *encoded_samples, swavgen_config_t *swavgen_confi
 
     size_t used_fmt_chunk = sizeof(*fmt_chunk) - unused_fmt_chunk;
 
-    riff_chunk->chunk_size = sizeof(riff_chunk->waveID) + used_fmt_chunk + sizeof(*data_chunk) + (swavgen_config->total_number_of_samples * swavgen_config->bytes_per_sample * swavgen_config->channels) + swavgen_config->padding;
+    riff_chunk->chunk_size = (uint32_t) (sizeof(riff_chunk->waveID) + used_fmt_chunk + sizeof(*data_chunk) + (config->total_number_of_samples * config->bytes_per_sample) + config->padding);
 
     CHECK_WRITE(fwrite(riff_chunk, sizeof(riff_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(fmt_chunk,  used_fmt_chunk,  1, file), 1);
     CHECK_WRITE(fwrite(data_chunk, sizeof(data_chunk_t), 1, file), 1);
-    CHECK_RET(fwrite_data(file, encoded_samples, swavgen_config));
+    CHECK_RET(fwrite_data(file, encoded_samples, config));
 
     /* Padding added based on if the data chunk size is odd or even */
-    if (swavgen_config->padding) {
+    if (config->padding) {
         uint8_t padding = 0;
         CHECK_WRITE(fwrite(&padding, sizeof(padding), 1, file), 1);
     }
@@ -843,23 +898,23 @@ int write_pcm(FILE *file, void *encoded_samples, swavgen_config_t *swavgen_confi
     return 0;
 }
 
-int write_non_pcm(FILE *file, void *encoded_samples, swavgen_config_t *swavgen_config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_non_pcm(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     /* Calculating the unused format chunk members to fix the effect of padding */
     size_t unused_fmt_chunk = sizeof(fmt_chunk->wValidBitsPerSample) + sizeof(fmt_chunk->dwChannelMask) + sizeof(fmt_chunk->SubFormat);
 
     size_t used_fmt_chunk = sizeof(*fmt_chunk) - unused_fmt_chunk;
 
-    riff_chunk->chunk_size = sizeof(riff_chunk->waveID) + used_fmt_chunk + sizeof(*fact_chunk) + sizeof(*data_chunk) + (swavgen_config->total_number_of_samples * swavgen_config->bytes_per_sample * swavgen_config->channels) + swavgen_config->padding;
+    riff_chunk->chunk_size = (uint32_t) (sizeof(riff_chunk->waveID) + used_fmt_chunk + sizeof(*fact_chunk) + sizeof(*data_chunk) + (config->total_number_of_samples * config->bytes_per_sample) + config->padding);
 
     CHECK_WRITE(fwrite(riff_chunk, sizeof(riff_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(fmt_chunk,  used_fmt_chunk,  1, file), 1);
     CHECK_WRITE(fwrite(fact_chunk, sizeof(fact_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(data_chunk, sizeof(data_chunk_t), 1, file), 1);
-    CHECK_WRITE(fwrite(encoded_samples, swavgen_config->total_number_of_samples * swavgen_config->bytes_per_sample * swavgen_config->channels, 1, file), 1);
+    CHECK_WRITE(fwrite(encoded_samples, config->total_number_of_samples * config->bytes_per_sample, 1, file), 1);
 
     /* Padding added based on if the data chunk size is odd or even */
-    if (swavgen_config->padding) {
+    if (config->padding) {
         uint8_t padding = 0;
         CHECK_WRITE(fwrite(&padding, sizeof(padding), 1, file), 1);
     }
@@ -867,18 +922,18 @@ int write_non_pcm(FILE *file, void *encoded_samples, swavgen_config_t *swavgen_c
     return 0;
 }
 
-int write_extensible(FILE *file, void *encoded_samples, swavgen_config_t *swavgen_config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_extensible(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
-    riff_chunk->chunk_size = sizeof(riff_chunk->waveID) + sizeof(*fmt_chunk) + sizeof(*fact_chunk) + sizeof(*data_chunk) + (swavgen_config->total_number_of_samples * swavgen_config->bytes_per_sample * swavgen_config->channels) + swavgen_config->padding;
+    riff_chunk->chunk_size = (uint32_t) (sizeof(riff_chunk->waveID) + sizeof(*fmt_chunk) + sizeof(*fact_chunk) + sizeof(*data_chunk) + (config->total_number_of_samples * config->bytes_per_sample) + config->padding);
 
     CHECK_WRITE(fwrite(riff_chunk, sizeof(riff_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(fmt_chunk,  sizeof(fmt_chunk_t),  1, file), 1);
     CHECK_WRITE(fwrite(fact_chunk, sizeof(fact_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(data_chunk, sizeof(data_chunk_t), 1, file), 1);
-    CHECK_RET(fwrite_data(file, encoded_samples, swavgen_config));
+    CHECK_RET(fwrite_data(file, encoded_samples, config));
 
     /* Padding added based on if the data chunk size is odd or even */
-    if (swavgen_config->padding) {
+    if (config->padding) {
         uint8_t padding = 0;
         CHECK_WRITE(fwrite(&padding, sizeof(padding), 1, file), 1);
     }
@@ -886,248 +941,237 @@ int write_extensible(FILE *file, void *encoded_samples, swavgen_config_t *swavge
     return 0;
 }
 
-int write_raw(FILE *file, void *encoded_samples, swavgen_config_t *swavgen_config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_raw(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     (void) riff_chunk;
     (void) fmt_chunk;
     (void) fact_chunk;
     (void) data_chunk;
 
-    CHECK_RET(fwrite_data(file, encoded_samples, swavgen_config));
-
-    /* Padding added based on if the data chunk size is odd or even */
-    if (swavgen_config->padding) {
-        uint8_t padding = 0;
-        CHECK_WRITE(fwrite(&padding, sizeof(padding), 1, file), 1);
-    }
+    CHECK_RET(fwrite_data(file, encoded_samples, config));
 
     return 0;
 }
 
-DEFINE_GETSTR(wave_type, WAVE_TYPES_LEN)            // get_wave_typestr()
-DEFINE_GETSTR(encoding, ENCODINGS_LEN)              // get_encodingstr()
-DEFINE_GETSTR(representation, REPRESENTATIONS_LEN)  // get_representationstr()
-DEFINE_GETSTR(note, NOTES_LEN)                      // get_notestr()
+DEFINE_GETSTR(wave_type, WAVE_TYPES_SIZE)            // get_wave_typestr()
+DEFINE_GETSTR(encoding, ENCODINGS_SIZE)              // get_encodingstr()
+DEFINE_GETSTR(representation, REPRESENTATIONS_SIZE)  // get_representationstr()
+DEFINE_GETSTR(note, NOTES_SIZE)                      // get_notestr()
 
-void output_file_details(swavgen_config_t *swavgen_config)
+const char *get_channel_maskstr(channel_mask_t *channel_mask)
+{
+    static char str[69] = {0}; // len of longest potential string
+    const char comma[2] = ",";
+    for (int i = 0; i < CHANNEL_MASKS_SIZE; i++) {
+        if (channel_masks[i].val & *channel_mask) {
+           strcat(str, channel_masks[i].name);
+           strcat(str, comma);
+        }
+    }
+
+    str[strlen(str) - 1] = '\0'; // remove last comma
+
+    return str;
+}
+
+void print_file_details(swavgen_config_t *config)
 {
     printf("\n");
 
-    printf("File Name:\t%s\n"
-           "Wave Type:\t%s\n"
-           "Size:\t\t%llu\t[Bytes]\n"
-           "Duration:\t%.4f\t[s]\n"
-           "Encoding:\t%s\n"
-           "Sampling Freq.:\t%u\t[Hz]\n"
-           "Tone Freq.:\t%.3f\t[Hz]\n"
-           "Wave Period:\t%.4f\t[ms]\n"
-           "Total Samples:\t%llu\n"
-           "Channels:\t%d\n"
-           "Sample Length:\t%d\t[bits]\n",
-           swavgen_config->file_name,
-           get_wave_typestr(&swavgen_config->type),
-           swavgen_config->size,
-           swavgen_config->duration,
-           get_encodingstr(&swavgen_config->encoding),
-           swavgen_config->f_s,
-           swavgen_config->f,
-           swavgen_config->T,
-           swavgen_config->total_number_of_samples,
-           swavgen_config->channels,
-           swavgen_config->bytes_per_sample * 8);
+    printf("File Name:       %s\n"
+           "Wave Type:       %s\n"
+           "Size:            %llu\t[Bytes]\n"
+           "Duration:        %.4f\t[s]\n"
+           "Encoding:        %s\n"
+           "Sampling Freq.:  %u\t[Hz]\n"
+           "Tone Freq.:      %.3f\t[Hz]\n"
+           "Wave Period:     %.4f\t[ms]\n"
+           "Total Samples:   %llu\n"
+           "Channels:        %d\n"
+           "Sample Length:   %d\t[bits]\n"
+           "Valid Bits:      %d\t[bits]\n",
+           config->filename,
+           get_wave_typestr(&config->type),
+           config->size,
+           config->duration,
+           get_encodingstr(&config->encoding),
+           config->f_s,
+           config->f,
+           config->T,
+           config->total_number_of_samples,
+           config->channels,
+           config->valid_bits,
+           config->bytes_per_sample * 8);
 
-    printf(swavgen_config->encoding == WAVE_FORMAT_PCM ? 
+    printf(config->encoding == WAVE_FORMAT_PCM ? 
            "Representation:\t%s\n" : "\r",
-           get_representationstr(&swavgen_config->representation));
+           get_representationstr(&config->representation));
 
-    printf(swavgen_config->note != 0.0f ? 
-           "Music Note:\t%s\n" : "\r",
-           get_notestr(&swavgen_config->note));
+    printf(config->note != 0.0f ? 
+           "Music Note:      %s\n" : "\r",
+           get_notestr(&config->note));
 
-    // printf(swavgen_config->extensible == 1 ?
-    //        "Channel Mask:\t%s\n" : "\r",
-    //        swavgen_config->channel_mask_str);
+    printf(config->limiter ?
+            "Limiter:         On\n" : "Limiter:         Off\n");
 
-    if (swavgen_config->representation == UNSIGNED && swavgen_config->bytes_per_sample != 1) {
-        printf("WARNING: Unsigned %d-bit PCM isn't supported by the WAVE format but sure here you go\n", swavgen_config->bytes_per_sample * 8);
+    printf(config->approx != 0 ? 
+           "Approximation:   %lld\n" : "\r",
+           config->approx);
+
+    printf(config->extensible == 1 ?
+           "Channel Mask:    %s\n" : "\r",
+           get_channel_maskstr(&config->channel_mask));
+
+    if (config->representation == UNSIGNED && config->bytes_per_sample != 1) {
+        printf("WARNING: Unsigned %d-bit PCM isn't supported by the WAVE format but sure here you go\n", config->bytes_per_sample * 8);
     }
 
     printf("\n");
 }
 
-char *get_strftime_string(char *str)
-{
-    time_t time_since_epoch = time(NULL);
-    struct tm* tm = localtime(&time_since_epoch);
-    static char s[7];
-    strftime(s, sizeof(s), str, tm);
-
-    return s;
-}
-
-//"%d%m%y" 
-//"%H%M%S"
-
-int output_help()
+void print_help(void)
 {
     printf("\n"
-            "General usage,\n"
-            "'swavgen <Wave Type> [<Options>]', with an ability to choose between 'sine', 'square', 'triangle', 'saw' wave types. Use 'random' for some random white noise\n"
-            "Available options are,\n"
-            "\t-e,\t--encoding <Encoding>\t\t\t= Encoding used for sampled data. Available encodings are 'IEEE-float' (64/32-bit), 'PCM' (signed/unsigned 8/16/24/32-bit), 'A-law', and 'Mu-law'\n"
-            "\t-f,\t--frequency <Frequency [Hz]>\t\t= Input the wave frequency in Hertz\n"
-            "\t-T,\t--period <Time [s]>\t\t\t= Input the wave period in seconds\n"
-            "\t-s,\t--sampling-frequency <Frequency [Hz]>\t= Wave sampling frequency in Hertz\n"
-            "\t-d,\t--duration <Time [s]>\t\t\t= Wave duration in seconds\n"
-            "\t-n,\t--total-samples <Samples>\t\t= Wave total samples. Gets calculated in the tool with sampling frequency, duaration, and channels. Specifying any of those three options and also specifying the total samples can lead to issues\n"
-            "\t-a,\t--amplitude <Amplitude>\t\t\t= Wave amplitude. Affects the amplitude of the generated wave before encoding, therefore it can have some strange effects in the encodings that expect values of -1 to +1\n"
-            "\t-l,\t--sample-length <Length [bits]>\t\t= Encoded wave sample length in bits. Must be divisible by 8\n"
-            "\t-r,\t--representation <Representation>\t= Choose between 'signed' and 'unsigned' PCM encoding\n"
-            "\t-c,\t--channels <Channels>\t\t\t= Choose the number of channels to be created\n"
-            "\t-o,\t--output <File Name>\t\t\t= Specify the output file name\n"
-            "\t-x,\t--extensible\t\t\t\t= Enable the extensible format type for WAV. Mandatory when specifying a channel mask or valid bits but otherwise only necessary for some media players\n"
-            "\t-q,\t--quiet\t\t\t\t\t= Silence output. Errors are still shown\n"
-            "\t-v,\t--valid-bits <Valid Bits [bits]>\t= Valid bits in the sample. Doesn't seem to do anything and is purely informational. Must be less than the sample length\n"
-            "\t-m,\t--channel-mask <Channel Mask Code>\t= Specify the channel mask to be used for panning. The number of speaker locations specified should be the same as the number of channels. For example with '-c 2' an option of '-m FR,FL' should be used. All channel mask options are listed below, and should be separated with a comma, dash, or dot\n"
-            "\t\t--raw\t\t\t\t\t= Output the data with no header information. Useful for only getting the data of the generated wave\n"
-            "\t\t--limit\t\t\t\t\t= Enable limiting so that the generated wave is limited from -1 to +1 prior to encoding\n"
-            "\t-b,\t--approx <Number of Waves>\t\t= Specify the using an amount of approximated waves using additive synthesis instead of pure digitally created waves\n"
-            "\t\t--output-name-format <Format>\t= Specify the format of the output file name. Choose between 'date/time', 'properties', and 'custom'. Defaults to 'properties'. To use the 'custom' output format, specify with '--output-name-format custom:<SPECIFIERS>'. Separete any of the following specifiers with '-' to create a custom naming format, 'swavgen', 'output', 'type', 'frequency', 'sampling', 'representation', 'encoding', 'length', 'duration', 'channels', 'note', 'mask', 'date', and 'time'\n"
-            );
-
-    printf("\n\t\t\tCHANNEL MASK CODES\n"
-            "\t\tFront Left\t\tFL\n"
-            "\t\tFront Right\t\tFR\n"
-            "\t\tFront Centre\t\tFC\n"
-            "\t\tLow Frequency\t\tLF\n"
-            "\t\tBack Left\t\tBL\n"
-            "\t\tBack Right\t\tBR\n"
-            "\t\tFront Left Of Centre\tFLOC\n"
-            "\t\tFront Right Of Centre\tFROC\n"
-            "\t\tBack Centre\t\tBC\n"
-            "\t\tSide Left\t\tSL\n"
-            "\t\tSide Right\t\tSR\n"
-            "\t\tTop Center\t\tTC\n"
-            "\t\tTop Front Left\t\tTFL\n"
-            "\t\tTop Front Center\tTFC\n"
-            "\t\tTop Front Right\t\tTFR\n"
-            "\t\tTop Back Left\t\tTBL\n"
-            "\t\tTop Back Center\t\tTBC\n"
-            "\t\tTop Back Right\t\tTBR\n"
-            "\t\tSpeaker Reserved\tSPR\n"
-            "\nNotes: Experimentally it was found that combinations from FL to SR work with headphones, therefore a max of 11 channels can be used with a channel mask. Also, channel mask does not affect the number of channels, but if using a channel mask of TC and above, the channels covered by the TC< channel masks will not be played, even though the data is there. Swavgen has not been used on other speaker systems so it is unknown if this changes depending on what the generated wave is played\n");
-
-    printf("\n\t\t\tCONVERSION HELPERS\n"
-            "\t\t--convert-double-to-PCM-8bit-signed <Value>\n"
-            "\t\t--convert-double-to-PCM-16bit-signed <Value>\n"
-            "\t\t--convert-double-to-PCM-24bit-signed <Value>\n"
-            "\t\t--convert-double-to-PCM-32bit-signed <Value>\n"
-            "\t\t--convert-double-to-PCM-8bit-unsigned <Value>\n"
-            "\t\t--convert-double-to-PCM-16bit-unsigned <Value>\n"
-            "\t\t--convert-double-to-PCM-24bit-unsigned <Value>\n"
-            "\t\t--convert-double-to-PCM-32bit-unsigned <Value>\n"
-            "\t\nNote: <Value> must be between +1 and -1."
+            "swavgen help\n"
             "\n"
-            "\t\t--convert-PCM-16bit-signed-to-A-law <Value>\n"
-            "\t\t--convert-PCM-16bit-signed-to-Mu-law <Value>\n"
-            "\t\nNote: <Value> must be between %hd and %hd\n",
-            INT16_MAX, INT16_MIN);
+            "Usage,\n"
+            "'swavgen [-xqRLvh][options]' to generate a 440 Hz, 1 second, single channel since wave in IEEE float encoding, or\n"
+            "'swavgen convert <value> where value is a float between +1 and -1 or an integer between %d and %d\n"
+            "\n"
+            "Available options are,\n",
+            INT16_MIN, INT16_MAX);
 
-    return 0;
+#define X(long, arg, short, desc) printf("  -%c, --%-19s %s\n", short, long, desc);
+   OPTION_LIST 
+#undef X
 }
 
-// V2
-// TODO: X macros in header file and also copy chipiti example for notes
-//       convert
-//       output
+void print_channel_masks(void)
+{
+    printf("\n"
+        "   CHANNEL MASK CODES\n"
+        "Front Left            FL\n"
+        "Front Right           FR\n"
+        "Front Centre          FC\n"
+        "Low Frequency         LF\n"
+        "Back Left             BL\n"
+        "Back Right            BR\n"
+        "Front Left Of Centre  FLOC\n"
+        "Front Right Of Centre FROC\n"
+        "Back Centre           BC\n"
+        "Side Left             SL\n"
+        "Side Right            SR\n"
+        "Top Center            TC\n"
+        "Top Front Left        TFL\n"
+        "Top Front Center      TFC\n"
+        "Top Front Right       TFR\n"
+        "Top Back Left         TBL\n"
+        "Top Back Center       TBC\n"
+        "Top Back Right        TBR\n"
+        "Speaker Reserved      SPR\n"
+        "\n"
+        "Notes:\n"
+        "- An all-zero field indicates that channels are mapped to outputs in order\n"
+        "- Experimentally it was found that combinations from FL to SR work\n"
+        "with headphones, therefore a max of 11 channels can be used with a channel mask.\n"
+        "- Channel mask does not affect the number of channels, but if using a channel\n"
+        "mask of TC and above, the channels covered by the TC< channel masks will not be\n"
+        "played, even though the data is there\n"
+        "- Swavgen has not been used on other speaker systems so it is unknown if this\n"
+        "changes depending on what the generated wave is played\n");
+}
 
-// fgen: do i need name generators?
-//       have a default swavgen.wav but if any option is specified
-//       then append it to the file name automatically
-//       
-//       or have a scheme where something like -o swavgen:f:d.wav
-//       where : signifies a format specifier. This could be the
-//       same as the getopt string!
-//
-//       have output file in the struct
-
-// TODO: Implement more formats like IMA ADPCM, GSM, etc.
+// TODO: Implement more formats like IMA ADPCM, GSM, etc. ADD GitHUB issue for this!
 // TODO: Add tool details to the generated .wav file.
-// TODO: Add phase shift option. 
-// TODO: Add valid bits, approx., raw, and limit inputs to output file details
+// TODO: Add phase shift option. Calculate sample offset from angle then add this offset to n and N in loop!
+// TODO: Add a header-only command which could be useful for concatinating files with a WAV header. Add a write_header()
+// TODO: Output the double values to stdout or so a --skip-encoding/-E or something similar. This is important for pipes
 
 int main(int argc, char **argv)
 {
-    swavgen_config_t swavgen_config = init_config();
+    swavgen_config_t config = init_config();
     riff_chunk_t riff_chunk = {0};
     fmt_chunk_t fmt_chunk = {0};
     fact_chunk_t fact_chunk = {0};
     data_chunk_t data_chunk = {0};
 
-    CHECK_ERR(get_options(argc, argv, &swavgen_config));
+    CHECK_ERR(get_options(argc, argv, &config));
 
     /* Set the various function pointers */
-    CHECK_ERR(set_functions(&swavgen_config));
+    CHECK_ERR(set_functions(&config));
 
     /* Prepare the chunks based on the encoding */
-    swavgen_config.set_header(
-            &swavgen_config,
+    config.set_header(
+            &config,
             &riff_chunk,
             &fmt_chunk,
             &fact_chunk,
             &data_chunk);
 
-    /* Create the wave */
+    /* Generate wave */
     double *samples = NULL;
-
-    if (!swavgen_config.approx) {
-        wave_generator(&swavgen_config, &samples);
+    if (!config.approx) {
+        wave_generator(&config, &samples);
     } else {
-        wave_generator_approx(&swavgen_config, &samples);
+        wave_generator_approx(&config, &samples);
     }
 
     /* Limit soundwave from 1 to -1 */
-    if (swavgen_config.limit) {
-        limit(&samples, swavgen_config.total_number_of_samples);
+    if (config.limiter) {
+        limiter(&samples, config.total_number_of_samples);
     }
 
     /* Encode the samples */
     void *encoded_samples = NULL;
-    CHECK_ERR(swavgen_config.encode(samples, &encoded_samples, &swavgen_config));
+    CHECK_ERR(config.encode(samples, &encoded_samples, &config));
 
-    /* Generate the output file name */
-    // swavgen_config.fgen(&swavgen_config);
+    FILE *file;
+    if (!(strcmp(config.filename, "-"))) {
+        file = stdout;
+    } else {
+        file = fopen(config.filename, "wb");
+    }
 
-    // FILE *file = fopen(swavgen_config.file_name, "wb");
-    FILE *file = fopen("swavgen.wav", "wb");
     if (!(file)) {
         fprintf(stderr, "ERROR: Could not open file for writing\n");
 
         return 1;
     }
 
+#ifdef _WIN32
+    /* Set stdout to binary mode if on Windows */
+    if (file == stdout) {
+        _setmode(_fileno(stdout), _O_BINARY);
+    }
+#endif
+
     /* Output the chunks */
-    CHECK_ERR(swavgen_config.write(
+    CHECK_ERR(config.write(
                 file,
                 encoded_samples,
-                &swavgen_config,
+                &config,
                 &riff_chunk,
                 &fmt_chunk,
                 &fact_chunk,
                 &data_chunk)
             );
 
-    /* Final file size */
-    swavgen_config.size = riff_chunk.chunk_size + sizeof(riff_chunk.chunkID);
 
-    // TODO: maybe have quiet be global so it can silence everything?
-    if (!swavgen_config.quiet) {
-        output_file_details(&swavgen_config);
+    if (!config.quiet) {
+        /* Final file size */
+        config.size = riff_chunk.chunk_size + sizeof(riff_chunk.chunkID);
+
+        print_file_details(&config);
     }
 
     free(samples);
     free(encoded_samples);
-    fclose(file);
+
+    if (file == stdout) {
+        fflush(stdout);
+    } else {
+        fclose(file);
+    }
 
     return 0;
 }

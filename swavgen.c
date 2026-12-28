@@ -1081,7 +1081,7 @@ void print_channel_masks(void)
         "changes depending on what the generated wave is played\n");
 }
 
-// TODO: Implement more formats like IMA ADPCM, GSM, etc. ADD GitHUB issue for this!
+// TODO: Implement more formats like IMA ADPCM, GSM, etc. ADD GitHUB issue for this after merge to main
 // TODO: Add tool details to the generated .wav file.
 // TODO: Add phase shift option. Calculate sample offset from angle then add this offset to n and N in loop!
 // TODO: Add a header-only command which could be useful for concatinating files with a WAV header. Add a write_header()

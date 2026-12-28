@@ -207,3 +207,4 @@ Some resources I used to make the project,
 - [Saw Wave](https://en.wikipedia.org/wiki/Sawtooth_wave)
 - [UNSW](https://newt.phys.unsw.edu.au/jw/notes.html)
 - [Lutherie Information](https://www.liutaiomottola.com/formulae/freqtab.htm)
+- [IANA WAVE and AVI Codec Registries](https://www.iana.org/assignments/wave-avi-codec-registry)

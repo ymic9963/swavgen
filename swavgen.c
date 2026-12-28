@@ -131,8 +131,7 @@ int get_options(int argc, char **argv, swavgen_config_t *config)
     }
 
     int c = 0;
-    while((c = getopt_long(argc, argv,
-                "f:w:e:T:s:d:n:a:l:r:c:o:b:m:p:u:xqRLCvh",
+    while((c = getopt_long(argc, argv, GETOPT_OPTIONS,
                 long_options, NULL)) != -1) {
         switch(c) {
             case 'w':
@@ -155,7 +154,7 @@ int get_options(int argc, char **argv, swavgen_config_t *config)
             case 'd':
                 config->duration = parse_float(optarg);
                 break;
-            case 'n':
+            case 'N':
                 config->total_number_of_samples = parse_uint64_t(optarg);
                 break;
             case 'a':
@@ -207,6 +206,9 @@ int get_options(int argc, char **argv, swavgen_config_t *config)
             case 'h':
                 print_help();
                 exit(0);
+                break;
+            case 'n':
+                config->numerical = true;
                 break;
             case 'x':
                 config->extensible = true;
@@ -434,15 +436,21 @@ static inline int8_t sgn(double x)
 
 int fwrite_data(FILE *file, void *encoded_samples, swavgen_config_t *config)
 {
-    if (config->bytes_per_sample == 3) {
-        int32_t val;
+    if (!config->numerical) {
+        if (config->bytes_per_sample == 3) {
+            int32_t val;
 
-        for (size_t n = 0; n < config->total_number_of_samples; n++) {
-            val = ((int32_t*) encoded_samples)[n];
-            CHECK_WRITE(fwrite(&val, 3, 1, file), 1);
+            for (size_t n = 0; n < config->total_number_of_samples; n++) {
+                val = ((int32_t*) encoded_samples)[n];
+                CHECK_WRITE(fwrite(&val, 3, 1, file), 1);
+            }
+        } else {
+            CHECK_WRITE(fwrite(encoded_samples, config->total_number_of_samples * config->bytes_per_sample, 1, file), 1);
         }
     } else {
-        CHECK_WRITE(fwrite(encoded_samples, config->total_number_of_samples * config->bytes_per_sample, 1, file), 1);
+        for (size_t n = 0; n < config->total_number_of_samples; n++) {
+            fprintf(file, "%lf\n", ((double*) encoded_samples)[n]);
+        }
     }
 
     return 0;
@@ -911,7 +919,7 @@ int write_non_pcm(FILE *file, void *encoded_samples, swavgen_config_t *config, r
     CHECK_WRITE(fwrite(fmt_chunk,  used_fmt_chunk,  1, file), 1);
     CHECK_WRITE(fwrite(fact_chunk, sizeof(fact_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(data_chunk, sizeof(data_chunk_t), 1, file), 1);
-    CHECK_WRITE(fwrite(encoded_samples, config->total_number_of_samples * config->bytes_per_sample, 1, file), 1);
+    CHECK_RET(fwrite_data(file, encoded_samples, config));
 
     /* Padding added based on if the data chunk size is odd or even */
     if (config->padding) {
@@ -978,18 +986,18 @@ void print_file_details(swavgen_config_t *config)
 {
     printf("\n");
 
-    printf("File Name:       %s\n"
-           "Wave Type:       %s\n"
-           "Size:            %llu\t[Bytes]\n"
-           "Duration:        %.4f\t[s]\n"
-           "Encoding:        %s\n"
-           "Sampling Freq.:  %u\t[Hz]\n"
-           "Tone Freq.:      %.3f\t[Hz]\n"
-           "Wave Period:     %.4f\t[ms]\n"
-           "Total Samples:   %llu\n"
-           "Channels:        %d\n"
-           "Sample Length:   %d\t[bits]\n"
-           "Valid Bits:      %d\t[bits]\n",
+    printf("File Name:       %-10s\n"
+           "Wave Type:       %-10s\n"
+           "Size:            %-10llu [Bytes]\n"
+           "Duration:        %-10.4f [s]\n"
+           "Encoding:        %-10s\n"
+           "Sampling Freq.:  %-10u [Hz]\n"
+           "Tone Freq.:      %-10.3f [Hz]\n"
+           "Wave Period:     %-10.4f [ms]\n"
+           "Total Samples:   %-10llu\n"
+           "Channels:        %-10d\n"
+           "Sample Length:   %-10d [bits]\n"
+           "Valid Bits:      %-10d [bits]\n",
            config->filename,
            get_wave_typestr(&config->type),
            config->size,
@@ -1129,7 +1137,11 @@ int main(int argc, char **argv)
     if (!(strcmp(config.filename, "-"))) {
         file = stdout;
     } else {
-        file = fopen(config.filename, "wb");
+        if (config.numerical) {
+            file = fopen(config.filename, "w");
+        } else {
+            file = fopen(config.filename, "wb");
+        }
     }
 
     if (!(file)) {

@@ -182,7 +182,7 @@
     X("period",              required_argument, 'T', "Wave period in seconds")\
     X("sampling-frequency",  required_argument, 's', "Wave sampling frequency in Hertz")\
     X("duration",            required_argument, 'd', "Wave duration in seconds")\
-    X("total-samples",       required_argument, 'n', "Wave total number of samples. Specifying affects the wave duration")\
+    X("total-samples",       required_argument, 'N', "Wave total number of samples. Specifying affects the wave duration")\
     X("amplitude",           required_argument, 'a', "Wave amplitude")\
     X("sample-length",       required_argument, 'l', "Encoded wave sample length in bits. Must be divisible by 8 and is only used in 'PCM' encoding")\
     X("representation",      required_argument, 'r', "Choose between 'signed' and 'unsigned' PCM encoding")\
@@ -193,12 +193,15 @@
     X("approx",              required_argument, 'p', "Specify an amount of waves to use to approximate the final wave using additive synthesis instead of pure digitally created waves")\
     X("note",                required_argument, 'u', "Specify a note using Scientific Pitch Notation e.g. C4, A#5, Bb3")\
     X("extensible",          no_argument,       'x', "Use WAV Extensible format")\
+    X("numerical",           no_argument,       'n', "Write numerical data. Set -r/--raw as well to skip header output")\
     X("quiet",               no_argument,       'q', "Silence the final output details")\
     X("raw",                 no_argument,       'R', "Output only the data without a WAV header")\
     X("limiter",             no_argument,       'L', "Limit the wave samples between -1/+1")\
     X("channel-mask-list",   no_argument,       'C', "Print the available channel masks")\
     X("version",             no_argument,       'v', "Version info")\
     X("help",                no_argument,       'h', "Print this page")
+
+#define GETOPT_OPTIONS "f:w:e:T:s:d:N:a:l:r:c:o:b:m:p:u:xnqRLCvh"
 
 #define X(long, arg, short, desc) {long, arg, NULL, short},
 static struct option long_options[] = {
@@ -321,7 +324,6 @@ typedef struct {
     const note_t note;
 }note_data_t;
 
-// TODO: Use # in sharps and split up dual notes
 const note_data_t notes[] = {
     {"C0", 	    16.351f},
     {"C#0",     17.324f},
@@ -575,6 +577,7 @@ typedef struct SwavgenConfig {
     bool raw;
     bool limiter;
     bool quiet;
+    bool numerical;
 
     /* Function members */
     void (*set_header)(swavgen_config_t*, riff_chunk_t*, fmt_chunk_t*, fact_chunk_t*, data_chunk_t*);

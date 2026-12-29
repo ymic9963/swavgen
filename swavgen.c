@@ -452,7 +452,7 @@ DEFINE_CONVERTER_PCM_UNSIGNED(16) // convert_double_to_pcm_16bit_unsigned()
 DEFINE_CONVERTER_PCM_UNSIGNED(32) // convert_double_to_pcm_32bit_unsigned()
 
 /* Different from the rest due to actual variable type and not needing to account for overflow */
-int32_t convert_double_to_pcm_24bit_signed(double sample)
+static inline int32_t convert_double_to_pcm_24bit_signed(double sample)
 {
     if (sample >= 0) {
         return (int32_t) (INT24_MAX * sample);
@@ -461,7 +461,7 @@ int32_t convert_double_to_pcm_24bit_signed(double sample)
     }
 }
 
-uint32_t convert_double_to_pcm_24bit_unsigned(double sample)
+static inline uint32_t convert_double_to_pcm_24bit_unsigned(double sample)
 {
     if (sample >= 0) {
         return (uint32_t) (((UINT24_MAX - 1) * 0.5 * sample) + (UINT24_MAX + 1) * 0.5);

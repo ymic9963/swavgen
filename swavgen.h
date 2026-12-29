@@ -77,7 +77,6 @@
  * */
 
 /* Parse optarg */
-#define DECLARE_PARSER(type) type parse_##type(char *_optarg);
 #define DEFINE_PARSER(type, strto, MAX, MIN) \
     type parse_##type(char *_optarg)\
     {\
@@ -104,7 +103,6 @@
     }\
 
 /* Get the string of type */
-#define DECLARE_GETSTR(type) const char *get_##type##str(type##_t *val);
 #define DEFINE_GETSTR(type, LEN) \
     const char *get_##type##str(type##_t *val)\
     {\
@@ -116,7 +114,6 @@
     }\
 
 /* Double-to-PCM converters */
-#define DECLARE_CONVERTER_PCM_SIGNED(bits) static inline int##bits##_t convert_double_to_pcm_##bits##bit_signed(double sample);
 #define DEFINE_CONVERTER_PCM_SIGNED(bits) \
     static inline int##bits##_t convert_double_to_pcm_##bits##bit_signed(double sample)\
     {\
@@ -127,7 +124,6 @@
         }\
     }\
 
-#define DECLARE_CONVERTER_PCM_UNSIGNED(bits) static inline uint##bits##_t convert_double_to_pcm_##bits##bit_unsigned(double sample);
 #define DEFINE_CONVERTER_PCM_UNSIGNED(bits) \
     static inline uint##bits##_t convert_double_to_pcm_##bits##bit_unsigned(double sample)\
     {\
@@ -139,7 +135,6 @@
     }\
 
 /* Member setters */
-#define DECLARE_SETTER(type) int set_##type(char *_optarg, type##_t *val);
 #define DEFINE_SETTER(type, LEN, msg) \
     int set_##type(char *_optarg, type##_t *val)\
     {\
@@ -154,7 +149,6 @@
     }\
 
 /* PCM encoders */
-#define DECLARE_ENCODER_PCM_SIGNED(bits) void encode_pcm_##bits##bit_signed(double *samples, void **encoded_samples, swavgen_config_t *config);
 #define DEFINE_ENCODER_PCM_SIGNED(bits) \
     void encode_pcm_##bits##bit_signed(double *samples, void **encoded_samples, swavgen_config_t *config)\
     {\
@@ -164,7 +158,6 @@
         }\
     }\
 
-#define DECLARE_ENCODER_PCM_UNSIGNED(bits) void encode_pcm_##bits##bit_unsigned(double *samples, void **encoded_samples, swavgen_config_t *config);
 #define DEFINE_ENCODER_PCM_UNSIGNED(bits) \
     void encode_pcm_##bits##bit_unsigned(double *samples, void **encoded_samples, swavgen_config_t *config)\
     {\
@@ -596,16 +589,16 @@ typedef struct SwavgenConfig {
 
 swavgen_config_t init_config(void);
 
-DECLARE_PARSER(uint8_t)     // parse_uint8_t()
-DECLARE_PARSER(uint32_t)    // parse_uint32_t()
-DECLARE_PARSER(uint64_t)    // parse_uint64_t()
-DECLARE_PARSER(float)       // parse_float()
+uint8_t parse_uint8_t(char *_optarg);
+uint32_t parse_uint32_t(char *_optarg);
+uint64_t parse_uint64_t(char *_optarg);
+float parse_float(char *_optarg);
 
 int set_functions(swavgen_config_t *config);
-DECLARE_SETTER(wave_type)       // parse_uint8_t()
-DECLARE_SETTER(encoding)        // parse_uint32_t()
-DECLARE_SETTER(representation)  // parse_uint64_t()
-DECLARE_SETTER(note)            // parse_float()
+int set_wave_type(char *_optarg, wave_type_t *val);
+int set_encoding(char *_optarg, encoding_t *val);
+int set_representation(char *_optarg, representation_t *val);
+int set_note(char *_optarg, note_t *val);
 int set_channel_mask(char *optarg, channel_mask_t* channel_mask);
 
 int subcmd_convert(char *arg);
@@ -636,23 +629,23 @@ int fprintfs_pcm_8bit_unsigned(FILE *file, void *encoded_samples, size_t n);
 int fprintfs_pcm_16bit_unsigned(FILE *file, void *encoded_samples, size_t n);
 int fprintfs_pcm_24bit_unsigned(FILE *file, void *encoded_samples, size_t n);
 int fprintfs_pcm_32bit_unsigned(FILE *file, void *encoded_samples, size_t n);
-DECLARE_CONVERTER_PCM_SIGNED(8)  // convert_double_to_pcm_8bit_signed()
-DECLARE_CONVERTER_PCM_SIGNED(16) // convert_double_to_pcm_16bit_signed()
-int32_t convert_double_to_pcm_24bit_signed(double sample);
-DECLARE_CONVERTER_PCM_SIGNED(32) // convert_double_to_pcm_32bit_signed()
-DECLARE_CONVERTER_PCM_UNSIGNED(8)  // convert_double_to_pcm_8bit_unsigned()
-DECLARE_CONVERTER_PCM_UNSIGNED(16) // convert_double_to_pcm_16bit_unsigned()
-uint32_t convert_double_to_pcm_24bit_unsigned(double sample);
-DECLARE_CONVERTER_PCM_UNSIGNED(32) // convert_double_to_pcm_32bit_unsigned()
+static inline int8_t convert_double_to_pcm_8bit_signed(double sample);
+static inline int16_t convert_double_to_pcm_16bit_signed(double sample);
+static inline int32_t convert_double_to_pcm_24bit_signed(double sample);
+static inline int32_t convert_double_to_pcm_32bit_signed(double sample);
+static inline uint8_t convert_double_to_pcm_8bit_unsigned(double sample);
+static inline uint16_t convert_double_to_pcm_16bit_unsigned(double sample);
+static inline uint32_t convert_double_to_pcm_24bit_unsigned(double sample);
+static inline uint32_t convert_double_to_pcm_32bit_unsigned(double sample);
 int encode_pcm(double *samples, void **encoded_samples, swavgen_config_t *config);
-DECLARE_ENCODER_PCM_SIGNED(8)    // encode_pcm_8bit_signed()
-DECLARE_ENCODER_PCM_SIGNED(16)   // encode_pcm_16bit_signed()
-DECLARE_ENCODER_PCM_SIGNED(24)   // encode_pcm_24bit_signed()
-DECLARE_ENCODER_PCM_SIGNED(32)   // encode_pcm_32bit_signed()
-DECLARE_ENCODER_PCM_UNSIGNED(8)  // encode_pcm_8bit_unsigned()
-DECLARE_ENCODER_PCM_UNSIGNED(16) // encode_pcm_16bit_unsigned()
-DECLARE_ENCODER_PCM_UNSIGNED(24) // encode_pcm_24bit_unsigned()
-DECLARE_ENCODER_PCM_UNSIGNED(32) // encode_pcm_32bit_unsigned()
+void encode_pcm_8bit_signed(double *samples, void **encoded_samples, swavgen_config_t *config);
+void encode_pcm_16bit_signed(double *samples, void **encoded_samples, swavgen_config_t *config);
+void encode_pcm_24bit_signed(double *samples, void **encoded_samples, swavgen_config_t *config);
+void encode_pcm_32bit_signed(double *samples, void **encoded_samples, swavgen_config_t *config);
+void encode_pcm_8bit_unsigned(double *samples, void **encoded_samples, swavgen_config_t *config);
+void encode_pcm_16bit_unsigned(double *samples, void **encoded_samples, swavgen_config_t *config);
+void encode_pcm_24bit_unsigned(double *samples, void **encoded_samples, swavgen_config_t *config);
+void encode_pcm_32bit_unsigned(double *samples, void **encoded_samples, swavgen_config_t *config);
 
 void set_header_ieee_float(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
 int fprintfs_ieee_float_32bit(FILE *file, void *encoded_samples, size_t n);
@@ -682,14 +675,14 @@ int write_raw(FILE *file, void *sampled_data, swavgen_config_t *config, riff_chu
 
 __attribute__((format(strftime, 1, 0))) char *get_strftime_string(char *str);
 
-DECLARE_GETSTR(wave_type)       // get_wave_typestr()
-DECLARE_GETSTR(encoding)        // get_encodingstr()
-DECLARE_GETSTR(representation)  // get_representationstr() 
-DECLARE_GETSTR(note)            // get_notestr() 
+const char *get_wave_typestr(wave_type_t *val);
+const char *get_encodingstr(encoding_t *val);
+const char *get_representationstr(representation_t *val);
+const char *get_notestr(note_t *val);
 const char *get_channel_maskstr(channel_mask_t *channel_mask);
 
 void print_file_details(swavgen_config_t *config);
 void print_channel_masks(void);
 void print_help(void);
 
-#endif /* SWAVGEN_H_ */
+#endif // SWAVGEN_H_

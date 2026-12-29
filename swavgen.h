@@ -1,296 +1,232 @@
 /*
-    swavgen : Simple Swavgen Generator.
-    Copyright (C) 2024 Yiannis Michael (ymich9963)
+    swavgen : Simple Wav(e) Generator.
+    Copyright (C) 2027 Yiannis Michael (ymic9963)
 
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#pragma once
+#ifndef SWAVGEN_H
+#define SWAVGEN_H
 
-#include <stdint.h>
+#define _POSIX_C_SOURCE 202405L
+
 #include <stdio.h>
-#include <math.h>
 #include <stdlib.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <math.h>
 #include <string.h>
-#include <time.h>
+#include <errno.h>
+#include <limits.h>
+#include <float.h>
+#include <getopt.h>
 
-#define	WELCOME_STR "swavgen : Simple Swavgen Generator\nBy Yiannis Michael (ymich9963).\n\nTo generate your first sound file, you must specify the wave type with 'swavgen <type>'. This generates a 1 channel, 2 second, 440 Hz wave with IEEE-float 64-bit encoding at 48 kHz. Use the '--help' option for a list of all the settings.\n\n" "This program is distributed in the hope that it will be useful,\nbut WITHOUT ANY WARRANTY; without even the implied warranty of\nMERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\nGNU General Public License for more details.\n"
-#define	VERSION_STR "swavgen : Version 1.1.5\nBy Yiannis Michael (ymich9963).\n\n"
+#ifdef _WIN32
+#include <io.h>
+#include <fcntl.h>
+#endif
 
-/* Standard format codes */
-#define	WAVE_FORMAT_PCM 0x0001          // PCM
-#define	WAVE_FORMAT_IEEE_FLOAT 0x0003   // IEEE float
-#define	WAVE_FORMAT_ALAW 0x0006         // 8-bit ITU-T G.711 A-law
-#define	WAVE_FORMAT_MULAW 0x0007        // 8-bit ITU-T G.711 µ-law
-#define	WAVE_FORMAT_EXTENSIBLE 0xFFFE   // Determined by SubFormat
+#ifndef M_PI
+#define M_PI 4 * atan(1)
+#endif
 
-#define	MAX_TYPE_STRING 9 
-#define	MAX_REPR_STRING 9 
-#define	MAX_ENC_STRING  11 
-#define	MAX_MASK_STRING 70 
-#define	MAX_NOTE_STRING 4
-#define	MAX_FREQ_STRING 10
-#define	MAX_SAMP_STRING 6
-#define	MAX_BYTE_STRING 2
-#define	MAX_DURA_STRING 6
-#define	MAX_CHAN_STRING 3
-#define MIN_STRING      MAX_TYPE_STRING + MAX_REPR_STRING + MAX_ENC_STRING + MAX_MASK_STRING + MAX_NOTE_STRING + MAX_FREQ_STRING + MAX_SAMP_STRING + MAX_BYTE_STRING + MAX_DURA_STRING + MAX_CHAN_STRING
-#define	MAX_STRING      MIN_STRING + 100
+#define	WELCOME_STR "swavgen : Simple Wav(e) Generator\n"\
+                    "Copyright (C) 2027 Yiannis Michael (ymic9963)\n" \
+                    "\n"\
+                    "Specify any option from -h/--help to generate a WAV file\n"\
+                    "\n"\
+                    "License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>\n" \
+                    "This is free software: you are free to change and redistribute it.\n"\
+                    "There is NO WARRANTY, to the extent permitted by law.\n"\
 
-#define	IVAL_MAX 999999
-#define	IVAL_MIN 0
-#define	LVAL_MAX 4294967295
-#define	LVAL_MIN 0
-#define	FVAL_MAX 9999999.9f
-#define	FVAL_MIN 0.00001f
-#define	UCHAR_VAL_MAX 255
-#define	UCHAR_VAL_MIN 0
-#define	S32BIT_MAX (int32_t) 0x7FFFFFFF       //  2147483647 or 0b011111111111111111111111
-#define	S32BIT_MIN (int32_t) 0x80000000       // -2147483648 or 0b100000000000000000000000
-#define	S24BIT_MAX 0x7FFFFF               //  8388607 or 0b011111111111
-#define	S24BIT_MIN 0x800000               // -8388608 or 0b100000000000
-#define	S16BIT_MAX (int16_t) 0x7FFF         //  32767 or 0b0111111111111111
-#define	S16BIT_MIN (int16_t) 0x8000         // -32768 or 0b1000000000000000
-#define	S8BIT_MAX (int8_t)  0x7F            //  127 or 0b01111111
-#define	S8BIT_MIN (int8_t)  0x80            // -128 or 0b10000000
-#define	U32BIT_MAX (uint64_t) 0xFFFFFFFF       //  4294967295 or 0b111111111111111111111111, issue with overflow so needed to use 64 bit integers.
-#define	U32BIT_MIN (uint32_t) 0x00000000       //           0 or 0b1000000000000000000000000
-#define	U24BIT_MAX 0xFFFFFF               //  8388607 or 0b011111111111
-#define	U24BIT_MIN 0x000000               // -8388608 or 0b100000000000
-#define	U16BIT_MAX (uint16_t) 0xFFFF         //  65535 or 0b1111111111111111
-#define	U16BIT_MIN (uint16_t) 0x0000         //      0 or 0b0000000000000000
-#define	U8BIT_MAX (uint8_t)  0xFF            //  255 or 0b11111111
-#define	U8BIT_MIN (uint8_t)  0x00            //    0 or 0b00000000
+#define	VERSION_STR "swavgen v2.0.0\n"\
+                    "Copyright (C) 2027 Yiannis Michael (ymic9963)\n" \
+                    "License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>\n" \
+                    "This is free software: you are free to change and redistribute it.\n"\
+                    "There is NO WARRANTY, to the extent permitted by law.\n"\
+
+#define	INT24_MAX  0x7FFFFF  //  8388607 or 0b011111111111
+#define	INT24_MIN  0x800000  // -8388608 or 0b100000000000
+#define	UINT24_MAX 0xFFFFFF  //  8388607 or 0b011111111111
+
 #define	A   87.6
 #define	MU  255
 
-/* Channel Masks */
-#define	SPEAKER_FRONT_LEFT              0x1
-#define	SPEAKER_FRONT_RIGHT             0x2
-#define	SPEAKER_FRONT_CENTER            0x4
-#define	SPEAKER_LOW_FREQUENCY           0x8
-#define	SPEAKER_BACK_LEFT               0x10
-#define	SPEAKER_BACK_RIGHT              0x20
-#define	SPEAKER_FRONT_LEFT_OF_CENTER    0x40
-#define	SPEAKER_FRONT_RIGHT_OF_CENTER   0x80
-#define	SPEAKER_BACK_CENTER             0x100
-#define	SPEAKER_SIDE_LEFT               0x200
-#define	SPEAKER_SIDE_RIGHT              0x400
-#define	SPEAKER_TOP_CENTER              0x800
-#define	SPEAKER_TOP_FRONT_LEFT          0x1000
-#define	SPEAKER_TOP_FRONT_CENTER        0x2000
-#define	SPEAKER_TOP_FRONT_RIGHT         0x4000
-#define	SPEAKER_TOP_BACK_LEFT           0x8000
-#define	SPEAKER_TOP_BACK_CENTER         0x10000
-#define	SPEAKER_TOP_BACK_RIGHT          0x20000
-#define	SPEAKER_RESERVED                0x80000000
-
-/* Notes */
-#define C0 	    16.351f
-#define Cs_Db0 	17.324f
-#define D0 	    18.354f
-#define Ds_Eb0 	19.445f
-#define E0 	    20.601f
-#define F0 	    21.827f
-#define Fs_Gb0 	23.124f
-#define G0 	    24.499f
-#define Gs_Ab0 	25.956f
-#define A0 	    27.5f
-#define As_Bb0 	29.135f
-#define B0 	    30.868f
-
-#define C1 	    32.703f
-#define Cs_Db1 	34.648f
-#define D1 	    36.708f
-#define Ds_Eb1 	38.891f
-#define E1 	    41.203f
-#define F1 	    43.654f
-#define Fs_Gb1 	46.249f
-#define G1 	    48.999f
-#define Gs_Ab1 	51.913f
-#define A1 	    55.0f
-#define As_Bb1 	58.27f
-#define B1 	    61.735f
-
-#define C2 	    65.406f
-#define Cs_Db2 	69.296f
-#define D2 	    73.416f
-#define Ds_Eb2 	77.782f
-#define E2 	    82.407f
-#define F2 	    87.307f
-#define Fs_Gb2 	92.499f
-#define G2 	    97.999f
-#define Gs_Ab2 	103.826f
-#define A2 	    110.0f
-#define As_Bb2 	116.541 	
-#define B2 	    123.471 	
-
-#define C3 	    130.813f
-#define Cs_Db3 	138.591f
-#define D3 	    146.832f
-#define Ds_Eb3 	155.563f
-#define E3 	    164.814f
-#define F3 	    174.614f
-#define Fs_Gb3 	184.997f
-#define G3 	    195.998f
-#define Gs_Ab3 	207.652f
-#define A3 	    220.0f
-#define As_Bb3 	233.082f
-#define B3 	    246.942f
-
-#define C4 	    261.626f
-#define Cs_Db4 	277.183f
-#define D4 	    293.665f
-#define Ds_Eb4 	311.127f
-#define E4 	    329.628f
-#define F4 	    349.228f
-#define Fs_Gb4 	369.994f
-#define G4 	    391.995f
-#define Gs_Ab4 	415.305f
-#define A4 	    440.0f
-#define As_Bb4 	466.164f
-#define B4 	    493.883f
-
-#define C5 	    523.251f
-#define Cs_Db5 	554.365f
-#define D5 	    587.33f
-#define Ds_Eb5 	622.254f
-#define E5 	    659.255f
-#define F5 	    698.456f
-#define Fs_Gb5 	739.989f
-#define G5 	    783.991f
-#define Gs_Ab5 	830.609f
-#define A5 	    880.0f
-#define As_Bb5 	932.328f
-#define B5 	    987.767f
-
-#define C6 	    1046.502f
-#define Cs_Db6 	1108.731f
-#define D6 	    1174.659f
-#define Ds_Eb6 	1244.508f
-#define E6 	    1318.51f
-#define F6 	    1396.913f
-#define Fs_Gb6 	1479.978f
-#define G6 	    1567.982f
-#define Gs_Ab6 	1661.219f
-#define A6 	    1760.0f
-#define As_Bb6 	1864.655f
-#define B6 	    1975.533f
-
-#define C7 	    2093.005f
-#define Cs_Db7 	2217.461f
-#define D7 	    2349.318f
-#define Ds_Eb7 	2489.016f
-#define E7 	    2637.021f
-#define F7 	    2793.826f
-#define Fs_Gb7 	2959.955f
-#define G7 	    3135.964f
-#define Gs_Ab7 	3322.438f
-#define A7 	    3520.0f
-#define As_Bb7 	3729.31f
-#define B7 	    3951.066f
-
-#define C8 	    4186.009f
-#define Cs_Db8 	4434.922f
-#define D8 	    4698.636f
-#define Ds_Eb8 	4978.032f
-#define E8 	    5274.042f
-#define F8 	    5587.652f
-#define Fs_Gb8 	5919.91f
-#define G8 	    6271.928f
-#define Gs_Ab8 	6644.876f
-#define A8 	    7040.0f
-#define As_Bb8 	7458.62f
-#define B8 	    7902.132f
-
-#define C9 	    8372.018f
-#define Cs_Db9 	8869.844f
-#define D9 	    9397.272f
-#define Ds_Eb9 	9956.064f
-#define E9 	    10548.084f
-#define F9 	    11175.304f
-#define Fs_Gb9 	11839.82f
-#define G9 	    12543.856f
-#define Gs_Ab9 	13289.752f
-#define A9 	    14080.0f 	
-#define As_Bb9 	14917.24f
-#define B9 	    15804.26f
-
 /* Check macros */
-/* Check response from sscanf */
-#define	CHECK_RES(x) ({ if (!(x)) { \
-        fprintf(stderr, "Argument entered was wrong...\n"); \
-        return 1; \
-        } \
-        })
-
-/* Check if value is between numerical limits */
-#define	CHECK_LIMITS_LONG(x) ({ if ((x) >= LVAL_MAX || (x) <= LVAL_MIN) { \
-        fprintf(stderr, "Detected numbers out of range for one of the options. Please check inputs and enter numbers between %d and %lld.\n", LVAL_MIN, LVAL_MAX); \
-        return 1; \
-        } \
-        })
-
-#define	CHECK_LIMITS_FLOAT(x) ({ if ((x) >= FVAL_MAX || (x) <= FVAL_MIN) { \
-        fprintf(stderr, "Detected numbers out of range for one of the options. Please check inputs and enter numbers between %f and %f.\n", FVAL_MIN, FVAL_MAX); \
-        return 1; \
-        } \
-        })
-
-#define	CHECK_LIMITS_UCHAR(x) ({ if ((x) >= UCHAR_VAL_MAX || (x) <= UCHAR_VAL_MIN) { \
-        fprintf(stderr, "Detected numbers out of range for one of the options. Please check inputs and enter numbers between %d and %d.\n", UCHAR_VAL_MIN, UCHAR_VAL_MAX); \
-        return 1; \
-        } \
-        })
-
-#define	CHECK_LIMITS_INT(x) ({ if ((x) > IVAL_MAX || (x) < IVAL_MIN) { \
-        fprintf(stderr, "Detected numbers out of range for one of the options. Please check inputs and enter numbers between %d and %d.\n", IVAL_MIN, IVAL_MAX); \
-        return 1; \
-        } \
-        })
-
-#define	CHECK_LIMITS_CONV(x) ({ if ((x) > 1 || (x) < -1) { \
-        fprintf(stderr, "Detected numbers out of range for one of the options. Please check inputs and enter numbers between %d and %d.\n", 1, -1); \
-        return 1; \
-        } \
-        })
-
 /* Check if an error occured to exit program */
-#define	CHECK_ERR(x) ({ if ((x)) { \
+#define	CHECK_ERR(x) if ((x)) { \
         exit(EXIT_FAILURE); \
         } \
-        })
 
 /* Check if a function returns failure */
-#define	CHECK_RET(x) ({ if ((x)) { \
+#define	CHECK_RET(x) if ((x)) { \
         return 1; \
         } \
-        })
 
 /* Check if write was succesful by comparing the expected and actual writes */
-#define	CHECK_WRITE(x, y) ({ if ((x != y)) { \
+#define	CHECK_WRITE(x, y) if (((x) != (y))) { \
         return 1; \
         } \
-        })
+
+/* Function macros
+ *
+ * Incorporated for simple functions with duplicate code.
+ * The naming of the structs and functions are very specific so that
+ * this kind of macro can work.
+ * */
+
+/* Parse optarg */
+#define DEFINE_PARSER(type, strto, MAX, MIN) \
+    type parse_##type(char *_optarg)\
+    {\
+        errno = 0; \
+        char *endptr = NULL;\
+        type num = (type) strto;\
+    \
+        if (errno == ERANGE) {\
+            fprintf(stderr, "Error with value %s: %s\n", _optarg, strerror(errno));\
+            exit(EXIT_FAILURE);\
+        }\
+    \
+        if (endptr == _optarg || *endptr != '\0') {\
+            fprintf(stderr, "Value could not be parsed: %s\n", _optarg);\
+            exit(EXIT_FAILURE);\
+        }\
+    \
+        if (num > MAX || num < MIN) {\
+            fprintf(stderr, "Value out of range: %s\n", _optarg);\
+            exit(EXIT_FAILURE);\
+        }\
+    \
+        return num;\
+    }\
+
+/* Get the string of type */
+#define DEFINE_GETSTR(type, LEN) \
+    const char *get_##type##str(type##_t *val)\
+    {\
+        for(int i = 0; i < LEN; i++) {\
+            if (type##s[i].type == *val) return type##s[i].name;\
+        }\
+    \
+        return "";\
+    }\
+
+/* Double-to-PCM converters */
+#define DEFINE_CONVERTER_PCM_SIGNED(bits) \
+    static inline int##bits##_t convert_double_to_pcm_##bits##bit_signed(double sample)\
+    {\
+        if (sample >= 0) {\
+            return (int##bits##_t) (INT##bits##_MAX * sample);\
+        } else {\
+            return (int##bits##_t) -(INT##bits##_MIN * sample);\
+        }\
+    }\
+
+#define DEFINE_CONVERTER_PCM_UNSIGNED(bits) \
+    static inline uint##bits##_t convert_double_to_pcm_##bits##bit_unsigned(double sample)\
+    {\
+        if (sample >= 0) {\
+            return (uint##bits##_t) (((UINT##bits##_MAX - 1) * 0.5 * sample) + (UINT##bits##_MAX + 1) * 0.5);\
+        } else {\
+            return (uint##bits##_t) (((UINT##bits##_MAX - 1) * 0.5 * sample) + (UINT##bits##_MAX - 1) * 0.5);\
+        }\
+    }\
+
+/* Member setters */
+#define DEFINE_SETTER(type, LEN, msg) \
+    int set_##type(char *_optarg, type##_t *val)\
+    {\
+        for(int i = 0; i < LEN; i++) {\
+            if (!(strcmp(type##s[i].name, _optarg))) {\
+                *val = type##s[i].type;\
+                return 0;\
+            }\
+        }\
+        fprintf(stderr, "ERROR: Unknown " msg " '%s'\n", _optarg);\
+        return 1;\
+    }\
+
+/* PCM encoders */
+#define DEFINE_ENCODER_PCM_SIGNED(bits) \
+    void encode_pcm_##bits##bit_signed(swavgen_config_t *config, double *samples, void **encoded_samples)\
+    {\
+        *encoded_samples = (int##bits##_t*) calloc(config->total_number_of_samples, sizeof(int##bits##_t));\
+        for (size_t n = 0; n < config->total_number_of_samples; n++) {\
+            ((int##bits##_t*) *encoded_samples)[n] = (int##bits##_t) convert_double_to_pcm_##bits##bit_signed(samples[n]);\
+        }\
+    }\
+
+#define DEFINE_ENCODER_PCM_UNSIGNED(bits) \
+    void encode_pcm_##bits##bit_unsigned(swavgen_config_t *config, double *samples, void **encoded_samples)\
+    {\
+        *encoded_samples = (uint##bits##_t*) calloc(config->total_number_of_samples, sizeof(uint##bits##_t));\
+        for (size_t n = 0; n < config->total_number_of_samples; n++) {\
+            ((uint##bits##_t*) *encoded_samples)[n] = (uint##bits##_t) convert_double_to_pcm_##bits##bit_signed(samples[n]);\
+        }\
+    }\
+
+/* PCM fprintfs() */
+#define DEFINE_FPRINTFS_PCM(bits, representation, format, cast) \
+    int fprintfs_pcm_##bits##bit_##representation(FILE *file, void *encoded_samples, size_t n)\
+    {\
+        return fprintf(file, format"\n", ((cast*) encoded_samples)[n]);\
+    }\
+
+/* Option macro to store options for getopt_long() and print_help() */
+#define OPTION_LIST \
+    X("frequency",           required_argument, 'f', "Wave frequency in Hertz")\
+    X("wave",                required_argument, 'w', "Wave type. Available ones are 'sine', 'saw', 'square', 'triangle', 'random'")\
+    X("encoding",            required_argument, 'e', "Encoding used for sampled data. Available encodings are 'IEEE-float' (64/32-bit), 'PCM' (signed/unsigned 8/16/24/32-bit), 'A-law', and 'Mu-law'")\
+    X("period",              required_argument, 'T', "Wave period in seconds")\
+    X("sampling-frequency",  required_argument, 's', "Wave sampling frequency in Hertz")\
+    X("duration",            required_argument, 'd', "Wave duration in seconds")\
+    X("total-samples",       required_argument, 'N', "Wave total number of samples. Specifying affects the wave duration")\
+    X("amplitude",           required_argument, 'a', "Wave amplitude")\
+    X("sample-length",       required_argument, 'l', "Encoded wave sample length in bits. Must be divisible by 8 and is only used in 'PCM' encoding")\
+    X("representation",      required_argument, 'r', "Choose between 'signed' and 'unsigned' PCM encoding")\
+    X("channels",            required_argument, 'c', "Number of channels to be used per frame")\
+    X("output",              required_argument, 'o', "Output file name. Use '-' for stdout")\
+    X("valid-bits",          required_argument, 'b', "Valid bits in the sample. Doesn't seem to do anything and is purely informational. Must be less than the sample length")\
+    X("channel-mask",        required_argument, 'm', "Specify the comma separated channel mask to be used for panning. Select from '-C/--channel-mask-list'")\
+    X("approx",              required_argument, 'p', "Specify an amount of waves to use to approximate the final wave using additive synthesis instead of pure digitally created waves")\
+    X("note",                required_argument, 'u', "Specify a note using Scientific Pitch Notation e.g. C4, A#5, Bb3")\
+    X("extensible",          no_argument,       'x', "Use WAV Extensible format")\
+    X("numerical",           no_argument,       'n', "Write numerical data. Set -r/--raw as well to skip header output")\
+    X("quiet",               no_argument,       'q', "Silence the final output details")\
+    X("raw",                 no_argument,       'R', "Output only the data without a WAV header or padding")\
+    X("limiter",             no_argument,       'L', "Limit the wave samples between -1/+1")\
+    X("channel-mask-list",   no_argument,       'C', "Print the available channel masks")\
+    X("version",             no_argument,       'v', "Version info")\
+    X("help",                no_argument,       'h', "Print this page")
+
+#define GETOPT_OPTIONS "f:w:e:T:s:d:N:a:l:r:c:o:b:m:p:u:xnqRLCvh"
+
+#define X(long, arg, short, desc) {long, arg, NULL, short},
+static struct option long_options[] = {
+    OPTION_LIST
+    {0, 0, 0, 0}
+};
+#undef X
 
 /* data Chunk */
 // FIX: Fit sampled_data into the struct.
 typedef struct Data_Chunk {
-    char chunkID[4];                        // "data"
+    char chunkID[4];              // "data"
     uint32_t chunk_size;
 } data_chunk_t;
 
 /* fact Chunk */
 typedef struct Fact_Chunk {
-    char chunkID[4];                        // "fact"
+    char chunkID[4];              // "fact"
     uint32_t chunk_size;
     uint32_t dwSampleLength;
 } fact_chunk_t;
 
 /* Full format chunk */
 typedef struct Format_Chunk {
-    char chunkID[4];                        // "fmt "
+    char chunkID[4];              // "fmt "
     uint32_t chunk_size;
     uint16_t wFormatTag;
     uint16_t nChannels;
@@ -306,634 +242,448 @@ typedef struct Format_Chunk {
 
 /* Main RIFF chunk */
 typedef struct RIFF_Chunk {
-    char chunkID[4];                        // "RIFF"
-    uint32_t chunk_size;                    // Number of chunks containing sample and format information
-    char waveID[4];                         // "WAVE"
+    char chunkID[4];              // "RIFF"
+    uint32_t chunk_size;          // Number of chunks containing sample and format information
+    char waveID[4];               // "WAVE"
 } riff_chunk_t;
 
-typedef struct Swavgen_config swavgen_config_t;
+/* Wave types */
+#define WAVE_TYPES \
+    X("sine",     SINE)\
+    X("square",   SQUARE)\
+    X("triangle", TRIANGLE)\
+    X("saw",      SAW)\
+    X("random",   RANDOM) 
 
-typedef struct Swavgen_config {
+#define X(name, type) type,
+typedef enum {
+    WAVE_TYPES
+}wave_type_t;
+#undef X
+
+typedef struct {
+    const char *name;
+    const wave_type_t wave_type;
+}wave_type_data_t;
+
+#define X(name, type) {name, type},
+const wave_type_data_t wave_types[] = {
+    WAVE_TYPES
+};
+#undef X
+
+const uint8_t WAVE_TYPES_SIZE = sizeof(wave_types)/sizeof(wave_type_data_t);
+
+/* Encodings */
+#define ENCODINGS \
+    X("PCM",         WAVE_FORMAT_PCM,        0x0001)\
+    X("IEEE-float",  WAVE_FORMAT_IEEE_FLOAT, 0x0003)\
+    X("A-law",       WAVE_FORMAT_ALAW,       0x0006)\
+    X("Mu-law",      WAVE_FORMAT_MULAW,      0x0007)\
+    X("Extensible",  WAVE_FORMAT_EXTENSIBLE, 0xFFFE)
+
+#define X(name, type, val) type = val,
+typedef enum {
+    ENCODINGS
+}encoding_t;
+#undef X
+
+typedef struct {
+    const char *name;
+    const encoding_t encoding;
+}encoding_data_t;
+
+#define X(name, type, val) {name, type},
+const encoding_data_t encodings[] = {
+    ENCODINGS
+};
+#undef X
+const uint8_t ENCODINGS_SIZE = sizeof(encodings)/sizeof(encoding_data_t);
+
+/* Representation sign */
+typedef enum {
+    SIGNED,
+    UNSIGNED
+}representation_t;
+
+typedef struct {
+    const char *name;
+    const representation_t representation;
+}representation_data_t;
+
+const representation_data_t representations[] = {
+    {"signed",     SIGNED},
+    {"unsigned",   UNSIGNED},
+};
+const uint8_t REPRESENTATIONS_SIZE = 2;
+
+/* Notes */
+typedef float note_t;
+typedef struct {
+    const char *name;
+    const note_t note;
+}note_data_t;
+
+const note_data_t notes[] = {
+    {"C0", 	    16.351f},
+    {"C#0",     17.324f},
+    {"Db0", 	17.324f},
+    {"D0", 	    18.354f},
+    {"D#0", 	19.445f},
+    {"Eb0", 	19.445f},
+    {"E0", 	    20.601f},
+    {"F0", 	    21.827f},
+    {"F#0", 	23.124f},
+    {"Gb0", 	23.124f},
+    {"G0", 	    24.499f},
+    {"G#0", 	25.956f},
+    {"Ab0", 	25.956f},
+    {"A0", 	    27.5f},
+    {"A#0", 	29.135f},
+    {"Bb0", 	29.135f},
+    {"B0", 	    30.868f},
+    {"C1", 	    32.703f},
+    {"C#1", 	34.648f},
+    {"Db1", 	34.648f},
+    {"D1", 	    36.708f},
+    {"D#1", 	38.891f},
+    {"Eb1", 	38.891f},
+    {"E1", 	    41.203f},
+    {"F1", 	    43.654f},
+    {"F#1", 	46.249f},
+    {"Gb1", 	46.249f},
+    {"G1", 	    48.999f},
+    {"G#1", 	51.913f},
+    {"Ab1", 	51.913f},
+    {"A1", 	    55.0f},
+    {"A#1", 	58.27f},
+    {"Bb1", 	58.27f},
+    {"B1", 	    61.735f},
+    {"C2", 	    65.406f},
+    {"C#2", 	69.296f},
+    {"Db2", 	69.296f},
+    {"D2", 	    73.416f},
+    {"D#2", 	77.782f},
+    {"Eb2", 	77.782f},
+    {"E2", 	    82.407f},
+    {"F2", 	    87.307f},
+    {"F#2", 	92.499f},
+    {"Gb2", 	92.499f},
+    {"G2", 	    97.999f},
+    {"G#2", 	103.826f},
+    {"Ab2", 	103.826f},
+    {"A2", 	    110.0f},
+    {"A#2", 	116.541f},
+    {"Bb2", 	116.541f},
+    {"B2", 	    123.471f},
+    {"C3", 	    130.813f},
+    {"C#3", 	138.591f},
+    {"Db3", 	138.591f},
+    {"D3", 	    146.832f},
+    {"D#3", 	155.563f},
+    {"Eb3", 	155.563f},
+    {"E3", 	    164.814f},
+    {"F3", 	    174.614f},
+    {"F#3", 	184.997f},
+    {"Gb3", 	184.997f},
+    {"G3", 	    195.998f},
+    {"G#3", 	207.652f},
+    {"Ab3", 	207.652f},
+    {"A3", 	    220.0f},
+    {"A#3", 	233.082f},
+    {"Bb3", 	233.082f},
+    {"B3", 	    246.942f},
+    {"C4", 	    261.626f},
+    {"C#4", 	277.183f},
+    {"Db4", 	277.183f},
+    {"D4", 	    293.665f},
+    {"D#4", 	311.127f},
+    {"Eb4", 	311.127f},
+    {"E4", 	    329.628f},
+    {"F4", 	    349.228f},
+    {"F#4", 	369.994f},
+    {"Gb4", 	369.994f},
+    {"G4", 	    391.995f},
+    {"G#4", 	415.305f},
+    {"Ab4", 	415.305f},
+    {"A4", 	    440.0f},
+    {"A#4", 	466.164f},
+    {"Bb4", 	466.164f},
+    {"B4", 	    493.883f},
+    {"C5", 	    523.251f},
+    {"C#5", 	554.365f},
+    {"Db5", 	554.365f},
+    {"D5", 	    587.33f},
+    {"D#5", 	622.254f},
+    {"Eb5", 	622.254f},
+    {"E5", 	    659.255f},
+    {"F5", 	    698.456f},
+    {"F#5", 	739.989f},
+    {"Gb5", 	739.989f},
+    {"G5", 	    783.991f},
+    {"G#5", 	830.609f},
+    {"Ab5", 	830.609f},
+    {"A5", 	    880.0f},
+    {"A#5", 	932.328f},
+    {"Bb5", 	932.328f},
+    {"B5", 	    987.767f},
+    {"C6", 	    1046.502f},
+    {"C#6", 	1108.731f},
+    {"Db6", 	1108.731f},
+    {"D6", 	    1174.659f},
+    {"D#6", 	1244.508f},
+    {"Eb6", 	1244.508f},
+    {"E6", 	    1318.51f},
+    {"F6", 	    1396.913f},
+    {"F#6", 	1479.978f},
+    {"Gb6", 	1479.978f},
+    {"G6", 	    1567.982f},
+    {"G#6", 	1661.219f},
+    {"Ab6", 	1661.219f},
+    {"A6", 	    1760.0f},
+    {"A#6", 	1864.655f},
+    {"Bb6", 	1864.655f},
+    {"B6", 	    1975.533f},
+    {"C7", 	    2093.005f},
+    {"C#7", 	2217.461f},
+    {"Db7", 	2217.461f},
+    {"D7", 	    2349.318f},
+    {"D#7", 	2489.016f},
+    {"Eb7", 	2489.016f},
+    {"E7", 	    2637.021f},
+    {"F7", 	    2793.826f},
+    {"F#7", 	2959.955f},
+    {"Gb7", 	2959.955f},
+    {"G7", 	    3135.964f},
+    {"G#7", 	3322.438f},
+    {"Ab7", 	3322.438f},
+    {"A7", 	    3520.0f},
+    {"A#7", 	3729.31f},
+    {"Bb7", 	3729.31f},
+    {"B7", 	    3951.066f},
+    {"C8", 	    4186.009f},
+    {"C#8", 	4434.922f},
+    {"Db8", 	4434.922f},
+    {"D8", 	    4698.636f},
+    {"D#8", 	4978.032f},
+    {"Eb8", 	4978.032f},
+    {"E8", 	    5274.042f},
+    {"F8", 	    5587.652f},
+    {"F#8", 	5919.91f},
+    {"Gb8", 	5919.91f},
+    {"G8", 	    6271.928f},
+    {"G#8", 	6644.876f},
+    {"Ab8", 	6644.876f},
+    {"A8", 	    7040.0f},
+    {"A#8", 	7458.62f},
+    {"Bb8", 	7458.62f},
+    {"B8", 	    7902.132f},
+    {"C9", 	    8372.018f},
+    {"C#9", 	8869.844f},
+    {"Db9", 	8869.844f},
+    {"D9", 	    9397.272f},
+    {"D#9", 	9956.064f},
+    {"Eb9", 	9956.064f},
+    {"E9", 	    10548.084f},
+    {"F9", 	    11175.304f},
+    {"F#9", 	11839.82f},
+    {"Gb9", 	11839.82f},
+    {"G9", 	    12543.856f},
+    {"G#9", 	13289.752f},
+    {"Ab9", 	13289.752f},
+    {"A9", 	    14080.0f},
+    {"A#9", 	14917.24f},
+    {"Bb9", 	14917.24f},
+    {"B9", 	    15804.26f},
+};
+const uint8_t NOTES_SIZE = sizeof(notes)/sizeof(note_data_t);
+
+/* Channel Masks */
+#define CHANNEL_MASKS \
+    X("FL",   SPEAKER_FRONT_LEFT,              0x1)\
+    X("FR",   SPEAKER_FRONT_RIGHT,             0x2)\
+    X("FC",   SPEAKER_FRONT_CENTER,            0x4)\
+    X("LF",   SPEAKER_LOW_FREQUENCY,           0x8)\
+    X("BL",   SPEAKER_BACK_LEFT,               0x10)\
+    X("BR",   SPEAKER_BACK_RIGHT,              0x20)\
+    X("FLOC", SPEAKER_FRONT_LEFT_OF_CENTER,    0x40)\
+    X("FROC", SPEAKER_FRONT_RIGHT_OF_CENTER,   0x80)\
+    X("BC",   SPEAKER_BACK_CENTER,             0x100)\
+    X("SL",   SPEAKER_SIDE_LEFT,               0x200)\
+    X("SR",   SPEAKER_SIDE_RIGHT,              0x400)\
+    X("TC",   SPEAKER_TOP_CENTER,              0x800)\
+    X("TFL",  SPEAKER_TOP_FRONT_LEFT,          0x1000)\
+    X("TFC",  SPEAKER_TOP_FRONT_CENTER,        0x2000)\
+    X("TFR",  SPEAKER_TOP_FRONT_RIGHT,         0x4000)\
+    X("TBL",  SPEAKER_TOP_BACK_LEFT,           0x8000)\
+    X("TBC",  SPEAKER_TOP_BACK_CENTER,         0x10000)\
+    X("TBR",  SPEAKER_TOP_BACK_RIGHT,          0x20000)\
+    X("SPR",  SPEAKER_RESERVED,                0x80000000)
+
+#define X(name, type, val) type,
+typedef enum {
+    CHANNEL_MASKS
+}channel_mask_t;
+#undef X
+
+typedef struct {
+    const char* name;
+    const channel_mask_t channel_mask;
+    const uint32_t val;
+}channel_mask_data_t;
+
+#define X(name, type, val) {name, type, val},
+const channel_mask_data_t channel_masks[] = {
+    CHANNEL_MASKS
+};
+#undef X
+const uint8_t CHANNEL_MASKS_SIZE = sizeof(channel_masks)/sizeof(channel_mask_data_t);
+
+typedef struct SwavgenConfig swavgen_config_t;
+
+typedef struct SwavgenConfig {
     /* Swavgen properties */
-    float a;                                // amplitude
-    double f;                               // tone frequency
-    uint32_t f_s;                           // sampling frequency
-    float duration;                         // wave duration
-    float T;                                // period, in ms
+    wave_type_t type;  // wave type
+    double a;          // amplitude
+    double f;          // tone frequency
+    uint32_t f_s;      // sampling frequency
+    double duration;   // wave duration
+    double T;          // period, in ms
     uint8_t channels;
     size_t total_number_of_samples;
+    representation_t representation; // PCM only
+    note_t note;       // music note
+    uint32_t seed;     // srand() seed
 
     /* Output file */
-    char file_name[MAX_STRING];
+    char *filename;
     size_t size;
 
     /* Used in WAVE headers */
     uint8_t bytes_per_sample;
-    uint16_t encoding;
+    encoding_t encoding;
     uint16_t valid_bits;
-    uint32_t channel_mask;
-
-    /* Strings used internally */
-    char typestr[MAX_TYPE_STRING];
-    char representationstr[MAX_REPR_STRING];
-    char encodingstr[MAX_ENC_STRING];
-    char channel_mask_str[MAX_MASK_STRING];
-    char music_note[MAX_NOTE_STRING];
-    char custom_string[MAX_STRING];
+    channel_mask_t channel_mask;
+    uint8_t padding;
 
     /* Number of waves used for approximation */ 
-    uint8_t approx;
+    uint64_t approx;
+
+    /* Strings used internally */
+    // char custom_string[MAX_STRING];
 
     /* Flags */
-    char representation;
-    char type;
-    uint8_t padding;
-    uint8_t extensible;
-    uint8_t raw;
-    uint8_t limit;
-    uint8_t quiet;
+    bool extensible;
+    bool raw;
+    bool limiter;
+    bool quiet;
+    bool numerical;
 
     /* Function members */
-    void (*defv)(swavgen_config_t*);                 // Set default values
-    void (*seth)(swavgen_config_t*, riff_chunk_t*, fmt_chunk_t*, fact_chunk_t*, data_chunk_t*); // Set header values
-    void (*wave)(double**, swavgen_config_t*);       // Swavgen generation function
-    int (*encd)(double*, void**, swavgen_config_t*); // Encoding function
-    int (*fgen)(swavgen_config_t*);                  // File name generator 
-    int (*outp)(FILE*, void*, swavgen_config_t*, riff_chunk_t*, fmt_chunk_t*, fact_chunk_t*, data_chunk_t*); // Output function
+    void (*set_header)(swavgen_config_t*, riff_chunk_t*, fmt_chunk_t*, fact_chunk_t*, data_chunk_t*);
+    double (*eqn)(swavgen_config_t*, size_t, size_t);
+    int (*encode)(swavgen_config_t*, double*, void**);
+    int (*fgen)(swavgen_config_t*);
+    int (*write)(swavgen_config_t*, FILE*, void*, riff_chunk_t*, fmt_chunk_t*, fact_chunk_t*, data_chunk_t*);
+    int (*fprintfs)(FILE*, void*, size_t n); // fprintf sample
 } swavgen_config_t;
 
-/**
- * @brief Set the default values for default behaviour.
- *
- * @param swavgen_config wave properties struct.
- */
-void set_defaults(swavgen_config_t* swavgen_config);
+swavgen_config_t init_config(void);
 
-/**
- * @brief Get the options from the terminal.
- *
- * @param argc Argument count.
- * @param argv Argument vector
- * @param swavgen_config Swavgen properties struct
- * @return
- */
-int get_options(int argc, char** argv, swavgen_config_t* swavgen_config);
+uint8_t parse_uint8_t(char *_optarg);
+uint32_t parse_uint32_t(char *_optarg);
+uint64_t parse_uint64_t(char *_optarg);
+float parse_float(char *_optarg);
 
-/**
- * @brief Get the wave type based on the inputs.
- *
- * @param str Swavgen type string.
- * @param typestr String of the specific wave type.
- * @param type Char that represents the wave type.
- * @return Success or failure.
- */
-int get_wave_type(char* str, char* typestr, char* type);
+int set_functions(swavgen_config_t *config);
+int set_wave_type(char *_optarg, wave_type_t *val);
+int set_encoding(char *_optarg, encoding_t *val);
+int set_representation(char *_optarg, representation_t *val);
+int set_note(char *_optarg, note_t *val);
+int set_channel_mask(char *optarg, channel_mask_t* channel_mask);
 
-/**
- * @brief Get the encoding type depending on the input.
- *
- * @param str Swavgen type string.
- * @param encodingstr String of the specific wave data encoding.
- * @param encoding Char that represents the wave data encoding.
- * @return Success or failure.
- */
-int get_encoding(char* str, char* encodingstr, uint16_t* encoding);
+int subcmd_convert(char *arg);
 
-/**
- * @brief Use signed or unsigned representation based on inputs.
- *
- * @param str Representation string, only values allowed are 'signed' or 'unsigned'.
- * @param representationstr String of representation type.
- * @param representation Pointer to representation swavgen_config_t struct member.
- * @return Success or failure.
- */
-int get_represenation(char* str, char* representationstr, char* representation);
+int get_options(int argc, char** argv, swavgen_config_t *config);
 
-/**
- * @brief Get the channel mask values from the input string.
- *
- * @param strval Input string with channel mask codes.
- * @param channel_mask_str String containing channel mask input.
- * @param channel_mask Pointer to channel mask swavgen_config_t struct member.
- * @return Success or failure.
- */
-int get_channel_mask(char* strval, char* channel_mask_str, uint32_t* channel_mask);
+void wave_generator(swavgen_config_t *config, double **samples);
+static inline double eqn_sine(swavgen_config_t *config, size_t n, size_t k);
+static inline double eqn_square(swavgen_config_t *config, size_t n, size_t k);
+static inline double eqn_triangle(swavgen_config_t *config, size_t n, size_t k);
+static inline double eqn_saw(swavgen_config_t *config, size_t n, size_t k);
+static inline double eqn_random(swavgen_config_t *config, size_t n, size_t k);
 
-/**
- * @brief Check the length of the input string and set the file name.
- *
- * @param file_name File name array.
- * @param str String input containing file name.
- * @return Success or failure.
- */
-int set_file_name(char* file_name, char* str);
+void wave_generator_approx(swavgen_config_t *config, double **samples);
+static inline double eqn_square_approx(swavgen_config_t *config, size_t n, size_t k);
+static inline double eqn_triangle_approx(swavgen_config_t *config, size_t n, size_t k);
+static inline double eqn_saw_approx(swavgen_config_t *config, size_t n, size_t k);
 
-/**
- * @brief Get the music note frequency and assign it.
- *
- * @param music_note String containing the music note.
- * @param f Frequency of wave.
- * @return Success or failure.
- */
-int get_music_note_frequency(char music_note[4], double* f);
+static inline void limiter(double **samples, size_t N);
+static inline int8_t sgn(double x);
 
-/**
- * @brief Set the wave type and the encoding type.
- *
- * @param swavgen_config Swavgen properties struct.
- * @return Success or failure.
- */
-int set_type_encoding(swavgen_config_t* swavgen_config);
+void set_header_pcm(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+int fprintfs_pcm_8bit_signed(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_16bit_signed(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_24bit_signed(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_32bit_signed(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_8bit_unsigned(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_16bit_unsigned(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_24bit_unsigned(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_32bit_unsigned(FILE *file, void *encoded_samples, size_t n);
+static inline int8_t convert_double_to_pcm_8bit_signed(double sample);
+static inline int16_t convert_double_to_pcm_16bit_signed(double sample);
+static inline int32_t convert_double_to_pcm_24bit_signed(double sample);
+static inline int32_t convert_double_to_pcm_32bit_signed(double sample);
+static inline uint8_t convert_double_to_pcm_8bit_unsigned(double sample);
+static inline uint16_t convert_double_to_pcm_16bit_unsigned(double sample);
+static inline uint32_t convert_double_to_pcm_24bit_unsigned(double sample);
+static inline uint32_t convert_double_to_pcm_32bit_unsigned(double sample);
+int encode_pcm(swavgen_config_t *config, double *samples, void **encoded_samples);
+void encode_pcm_8bit_signed(swavgen_config_t *config, double *samples, void **encoded_samples);
+void encode_pcm_16bit_signed(swavgen_config_t *config, double *samples, void **encoded_samples);
+void encode_pcm_24bit_signed(swavgen_config_t *config, double *samples, void **encoded_samples);
+void encode_pcm_32bit_signed(swavgen_config_t *config, double *samples, void **encoded_samples);
+void encode_pcm_8bit_unsigned(swavgen_config_t *config, double *samples, void **encoded_samples);
+void encode_pcm_16bit_unsigned(swavgen_config_t *config, double *samples, void **encoded_samples);
+void encode_pcm_24bit_unsigned(swavgen_config_t *config, double *samples, void **encoded_samples);
+void encode_pcm_32bit_unsigned(swavgen_config_t *config, double *samples, void **encoded_samples);
 
-/**
- * @brief Set the wave type and the encoding type.
- *
- * @param swavgen_config Swavgen properties struct.
- * @param str String used in argument.
- * @return Success or failure.
- */
-int set_file_name_generator(swavgen_config_t* swavgen_config, char* str);
+void set_header_ieee_float(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+int fprintfs_ieee_float_32bit(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_ieee_float_64bit(FILE *file, void *encoded_samples, size_t n);
+int encode_ieee_float(swavgen_config_t *config, double *samples, void **encoded_samples);
+void encode_ieee_float_32bit(swavgen_config_t *config, double *samples, void **encoded_samples);
+void encode_ieee_float_64bit(swavgen_config_t *config, double *samples, void **encoded_samples);
 
-/**
- * @brief Get the phase angle from the inputted theta value.
- *
- * @param swavgen_config Swavgen properties struct.
- */
-void get_phase(swavgen_config_t* swavgen_config);
-
-/**
- * @brief Create a sine wave using the inputted wave properties.
- *
- * @param samples Samples array.
- * @param swavgen_config Swavgen properties struct.
- */
-void create_sine(double** samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Create a square wave using the inputted wave properties.
- *
- * @param samples Samples array.
- * @param swavgen_config Swavgen properties struct.
- */
-void create_square(double** samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Create an approximated square wave using the inputted wave properties.
- *
- * @param samples Samples array.
- * @param swavgen_config Swavgen properties struct.
- */
-void create_square_approx(double** samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Create a triangle wave using the inputted wave properties.
- *
- * @param samples Samples array.
- * @param swavgen_config Swavgen properties struct.
- */
-void create_triangle(double** samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Create aapproximated triangle wave using the inputted wave properties.
- *
- * @param samples Samples array.
- * @param swavgen_config Swavgen properties struct.
- */
-void create_triangle_approx(double** samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Create a saw wave using the inputted wave properties.
- *
- * @param samples Samples array.
- * @param swavgen_config Swavgen properties struct.
- */
-void create_saw(double** samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Create an approximated saw wave using the inputted wave properties.
- *
- * @param samples Samples array.
- * @param swavgen_config Swavgen properties struct.
- */
-void create_saw_approx(double** samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Create a random wave with values between -1 and +1, using the inputted wave properties.
- *
- * @param samples Samples array.
- * @param swavgen_config Swavgen properties struct.
- */
-void create_random(double** samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Check if the user selected limitting on the wave samples. This will limit all samples to have values between -1 and +1.
- *
- * @param samples Samples array.
- * @param swavgen_config Swavgen properties struct.
- */
-void check_limit(double* samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Sgn function to retrieve the sign of the value.
- *
- * @param x Input of type double.
- * @return Either +1 or -1 depending on the sign of the value.
- */
-char sgn(double x);
-
-/**
- * @brief Write the sampled encoded data to file.
- *
- * @param file FILE pointer.
- * @param sampled_data Sampled data array.
- * @param swavgen_config Swavgen properties struct.
- * @return Success or failure.
- */
-int fwrite_data(FILE* file, void* sampled_data, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Convert a type double value to 8-bit signed PCM.
- *
- * @param sample Pointer to input value.
- * @return 8-bit signed PCM value.
- */
-int8_t convert_double_to_pcm_8bit_signed(double sample);
-
-/**
- * @brief Convert a type double value to 16-bit signed PCM.
- *
- * @param sample Pointer to input value.
- * @return 16-bit signed PCM value.
- */
-int16_t convert_double_to_pcm_16bit_signed(double sample);
-
-/**
- * @brief Convert a type double value to 24-bit signed PCM.
- *
- * @param sample Pointer to input value.
- * @return 24-bit signed PCM value.
- */
-int32_t convert_double_to_pcm_24bit_signed(double sample);
-
-/**
- * @brief Convert a type double value to 32-bit signed PCM.
- *
- * @param sample Pointer to input value.
- * @return 32-bit signed PCM value.
- */
-int32_t convert_double_to_pcm_32bit_signed(double sample);
-
-/**
- * @brief Convert a type double value to 8-bit unsigned PCM.
- *
- * @param sample Pointer to input value.
- * @return 8-bit signed PCM value.
- */
-uint8_t convert_double_to_pcm_8bit_unsigned(double sample);
-
-/**
- * @brief Convert a type double value to 16-bit unsigned PCM.
- *
- * @param sample Pointer to input value.
- * @return 16-bit signed PCM value.
- */
-uint16_t convert_double_to_pcm_16bit_unsigned(double sample);
-
-/**
- * @brief Convert a type double value to 24-bit unsigned PCM.
- *
- * @param sample Pointer to input value.
- * @return 32-bit value containing the 24-bit signed PCM value.
- */
-uint32_t convert_double_to_pcm_24bit_unsigned(double sample);
-
-/**
- * @brief Convert a type double value to 32-bit unsigned PCM.
- *
- * @param sample Pointer to input value.
- * @return 32-bit signed PCM value.
- */
-uint32_t convert_double_to_pcm_32bit_unsigned(double sample);
-
-/**
- * @brief Set the WAVE header for PCM data.
- *
- * @param swavgen_config Swavgen properties struct.
- * @param riff_chunk RIFF Chunk struct.
- * @param fmt_chunk Format Chunk struct.
- * @param fact_chunk Fact Chunk struct.
- * @param data_chunk Data chunk struct.
- */
-void set_header_pcm(swavgen_config_t* swavgen_config, riff_chunk_t* riff_chunk, fmt_chunk_t* fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
-
-/**
- * @brief Called to decide on which PCM encoding to use.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-int encode_pcm(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Encode all the samples in the samples array with PCM 8-bit signed encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_pcm_signed_8bit(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Encode all the samples in the samples array with PCM 16-bit signed encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_pcm_signed_16bit(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Encode all the samples in the samples array with PCM 24-bit signed encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_pcm_signed_24bit(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Encode all the samples in the samples array with PCM 32-bit signed encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_pcm_signed_32bit(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Encode all the samples in the samples array with PCM 8-bit unsigned encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_pcm_unsigned_8bit(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Encode all the samples in the samples array with PCM 16-bit unsigned encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_pcm_unsigned_16bit(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Encode all the samples in the samples array with PCM 24-bit unsigned encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_pcm_unsigned_24bit(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Encode all the samples in the samples array with PCM 32-bit unsigned encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_pcm_unsigned_32bit(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Set the WAVE header for IEEE float data.
- *
- * @param swavgen_config Swavgen properties struct.
- * @param riff_chunk RIFF Chunk struct.
- * @param fmt_chunk Format Chunk struct.
- * @param fact_chunk Fact Chunk struct.
- * @param data_chunk Data chunk struct.
- */
-void set_header_ieee_float(swavgen_config_t* swavgen_config, riff_chunk_t* riff_chunk, fmt_chunk_t* fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
-
-/**
- * @brief Called to decide on which IEEE float encoding to use.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-int encode_ieee_float(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Encode all the samples in the samples array with IEEE float 32-bit encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_ieee_float_32bit(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Encode all the samples in the samples array with IEEE float 64-bit encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_ieee_float_64bit(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Set the WAVE header for A-law 8-bit data.
- *
- * @param swavgen_config Swavgen properties struct.
- * @param riff_chunk RIFF Chunk struct.
- * @param fmt_chunk Format Chunk struct.
- * @param fact_chunk Fact Chunk struct.
- * @param data_chunk Data chunk struct.
- */
-void set_header_a_law(swavgen_config_t* swavgen_config, riff_chunk_t* riff_chunk, fmt_chunk_t* fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
-
-/**
- * @brief Called to decide on which compansion encoding (A/Mu-law) to use.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-int encode_companding(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Convert a 16-bit signed PCM value to an 8-bit A-law value.
- *
- * @param sample Pointer to input value.
- * @return 8-bit signed A-law value.
- */
+void set_header_a_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+int fprintfs_companding(FILE *file, void *encoded_samples, size_t n);
 int8_t convert_pcm_16bit_signed_to_a_law(int16_t x);
+int encode_companding(swavgen_config_t *config, double *samples, void **encoded_samples);
+void encode_a_law(swavgen_config_t *config, double *samples, void **encoded_samples);
 
-/**
- * @brief Encode all the samples in the samples array with A-law 8-bit encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_a_law(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
-
-/**
- * @brief Set the WAVE header for Mu-law 8-bit data.
- *
- * @param swavgen_config Swavgen properties struct.
- * @param riff_chunk RIFF Chunk struct.
- * @param fmt_chunk Format Chunk struct.
- * @param fact_chunk Fact Chunk struct.
- * @param data_chunk Data chunk struct.
- */
-void set_header_mu_law(swavgen_config_t* swavgen_config, riff_chunk_t* riff_chunk, fmt_chunk_t* fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
-
-/**
- * @brief Convert a 16-bit signed PCM value to an 8-bit Mu-law value.
- *
- * @param sample Pointer to input value.
- * @return 8-bit signed Mu-law value.
- */
+void set_header_mu_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
 int8_t convert_pcm_16bit_signed_to_mu_law(int16_t x);
+void encode_mu_law(swavgen_config_t *config, double *samples, void **encoded_samples);
 
-/**
- * @brief Encode all the samples in the samples array with Mu-law 8-bit encoding and place the result in the encoded samples array.
- *
- * @param samples Samples array.
- * @param encoded_samples Encoded samples array. Gets allocated internally.
- * @param swavgen_config  Swavgen properties struct.
- */
-void encode_mu_law(double* samples, void** encoded_samples, swavgen_config_t* swavgen_config);
+void set_header_extensible(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
 
-/**
- * @brief Set the WAVE header for the extensible format. A header can be of extensible format and another subformat.
- *
- * @param swavgen_config Swavgen properties struct.
- * @param riff_chunk RIFF Chunk struct.
- * @param fmt_chunk Format Chunk struct.
- * @param fact_chunk Fact Chunk struct.
- * @param data_chunk Data chunk struct.
- */
-void set_header_extensible(swavgen_config_t* swavgen_config, riff_chunk_t* riff_chunk, fmt_chunk_t* fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+int fwrite_samples(FILE *file, void *sampled_data, swavgen_config_t *config);
 
-/**
- * @brief Output the PCM encoded data and the corresponding chunks. Used only for PCM data.
- *
- * @param file FILE pointer to file.
- * @param sampled_data Samples array. Contains the encoded samples.
- * @param swavgen_config Swavgen properties struct.
- * @param riff_chunk RIFF Chunk struct.
- * @param fmt_chunk Format Chunk struct.
- * @param fact_chunk Fact Chunk struct.
- * @param data_chunk Data chunk struct.
- * @return Success or failure.
- */
-int output_pcm(FILE* file, void* sampled_data, swavgen_config_t* swavgen_config, riff_chunk_t* riff_chunk, fmt_chunk_t* fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+int write_pcm(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+int write_non_pcm(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+int write_extensible(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+int write_raw(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
 
-/**
- * @brief Output the encoded data and the corresponding chunks, when it is in any non-PCM format.
- *
- * @param file FILE pointer to file.
- * @param sampled_data Samples array. Contains the encoded samples.
- * @param swavgen_config Swavgen properties struct.
- * @param riff_chunk RIFF Chunk struct.
- * @param fmt_chunk Format Chunk struct.
- * @param fact_chunk Fact Chunk struct.
- * @param data_chunk Data chunk struct.
- * @return Success or failure.
- */
-int output_non_pcm(FILE* file, void* sampled_data, swavgen_config_t* swavgen_config, riff_chunk_t* riff_chunk, fmt_chunk_t* fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+__attribute__((format(strftime, 1, 0))) char *get_strftime_string(char *str);
 
-/**
- * @brief Output the encoded data and the corresponding chunks when the extensible format is selected. Can be used for any format.
- *
- * @param file FILE pointer to file.
- * @param sampled_data Samples array. Contains the encoded samples.
- * @param swavgen_config Swavgen properties struct.
- * @param riff_chunk RIFF Chunk struct.
- * @param fmt_chunk Format Chunk struct.
- * @param fact_chunk Fact Chunk struct.
- * @param data_chunk Data chunk struct.
- * @return Success or failure.
- */
-int output_extensible(FILE* file, void* sampled_data, swavgen_config_t* swavgen_config, riff_chunk_t* riff_chunk, fmt_chunk_t* fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+const char *get_wave_typestr(wave_type_t *val);
+const char *get_encodingstr(encoding_t *val);
+const char *get_representationstr(representation_t *val);
+const char *get_notestr(note_t *val);
+const char *get_channel_maskstr(channel_mask_t *channel_mask);
 
-/**
- * @brief Output the encoded data only. No header information is written.
- *
- * @param file FILE pointer to file.
- * @param sampled_data Samples array. Contains the encoded samples.
- * @param swavgen_config Swavgen properties struct.
- * @param riff_chunk RIFF Chunk struct.
- * @param fmt_chunk Format Chunk struct.
- * @param fact_chunk Fact Chunk struct.
- * @param data_chunk Data chunk struct.
- * @return Success or failure.
- */
-int output_raw(FILE* file, void* sampled_data, swavgen_config_t* swavgen_config, riff_chunk_t* riff_chunk, fmt_chunk_t* fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+void print_file_details(swavgen_config_t *config);
+void print_channel_masks(void);
+void print_help(void);
 
-/**
- * @brief Output the details of the written file to the screen.
- *
- * @param swavgen_config Swavgen properties struct.
- * @return Success or failure.
- */
-int output_file_details(swavgen_config_t* swavgen_config);
-
-/**
- * @brief Get the current date in a string format.
- *
- * @return Return a string of the date in dmy format.
- */
-char* get_date_string();
-
-/**
- * @brief Get the current time.
- *
- * @return Return a string of the current time in HMS format.
- */
-char* get_time_string();
-
-/**
- * @brief Generate the date and time string format preset.
- *
- * @param swavgen_config Swavgen config struct.
- * @return Success or failure.
- */
-int generate_file_name_datetime_format(swavgen_config_t* swavgen);
-
-/**
- * @brief Generate the properties string format preset.
- *
- * @param swavgen_config Swavgen config struct.
- * @return Success or failure.
- */
-int generate_file_name_properties_format(swavgen_config_t* swavgen_config);
-
-/**
- * @brief Generate a file name using a custom format.
- *
- * @param swavgen_config Swavgen config struct.
- * @return Success or failure.
- */
-int generate_file_name_custom_format(swavgen_config_t* swavgen_config);
-
-/**
- * @brief Used to set the function pointer when setting a specific file name.
- *
- * @param swavgen_config Swavgen config struct.
- * @return Success or failure.
- */
-int generate_file_name_ignore(swavgen_config_t* swavgen_config);
-
-/**
- * @brief Output the help text.
- *
- * @return Success or failure.
- */
-int output_help();
+#endif // SWAVGEN_H_

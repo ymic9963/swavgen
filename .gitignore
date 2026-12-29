@@ -1,3 +1,4 @@
-build/
 results/
 examples/
+build/
+.nvim.lua

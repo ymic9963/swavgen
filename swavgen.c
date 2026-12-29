@@ -434,27 +434,14 @@ static inline int8_t sgn(double x)
     return x >= 0 ? 1 : -1;
 }
 
-int fwrite_data(FILE *file, void *encoded_samples, swavgen_config_t *config)
-{
-    if (!config->numerical) {
-        if (config->bytes_per_sample == 3) {
-            int32_t val;
-
-            for (size_t n = 0; n < config->total_number_of_samples; n++) {
-                val = ((int32_t*) encoded_samples)[n];
-                CHECK_WRITE(fwrite(&val, 3, 1, file), 1);
-            }
-        } else {
-            CHECK_WRITE(fwrite(encoded_samples, config->total_number_of_samples * config->bytes_per_sample, 1, file), 1);
-        }
-    } else {
-        for (size_t n = 0; n < config->total_number_of_samples; n++) {
-            fprintf(file, "%lf\n", ((double*) encoded_samples)[n]);
-        }
-    }
-
-    return 0;
-}
+DEFINE_FPRINTFS(8, signed, "%hhd", int8_t)   // fprintfs_pcm_8bit_signed() 
+DEFINE_FPRINTFS(16,signed, "%hd",  int16_t)  // fprintfs_pcm_16bit_signed()
+DEFINE_FPRINTFS(24,signed, "%d",   int32_t)  // fprintfs_pcm_24bit_signed()
+DEFINE_FPRINTFS(32,signed, "%d",   int32_t)  // fprintfs_pcm_32bit_signed()
+DEFINE_FPRINTFS(8, unsigned, "%hhu", int8_t)  // fprintfs_pcm_8bit_unsigned()
+DEFINE_FPRINTFS(16,unsigned, "%hu",  int16_t) // fprintfs_pcm_16bit_unsigned()
+DEFINE_FPRINTFS(24,unsigned, "%u",   int32_t) // fprintfs_pcm_24bit_unsigned()
+DEFINE_FPRINTFS(32,unsigned, "%u",   int32_t) // fprintfs_pcm_32bit_unsigned()
 
 DEFINE_CONVERTER_PCM_SIGNED(8)  // convert_double_to_pcm_8bit_signed()
 DEFINE_CONVERTER_PCM_SIGNED(16) // convert_double_to_pcm_16bit_signed()
@@ -519,15 +506,19 @@ int encode_pcm(double *samples, void **encoded_samples, swavgen_config_t *config
             switch (config->bytes_per_sample) {
                 case 1:
                     encode_pcm_8bit_signed(samples, encoded_samples, config);
+                    config->fprintfs = &fprintfs_pcm_8bit_signed;
                     break;
                 case 2:
                     encode_pcm_16bit_signed(samples, encoded_samples, config);
+                    config->fprintfs = &fprintfs_pcm_16bit_signed;
                     break;
                 case 3:
                     encode_pcm_24bit_signed(samples, encoded_samples, config);
+                    config->fprintfs = &fprintfs_pcm_24bit_signed;
                     break;
                 case 4:
                     encode_pcm_32bit_signed(samples, encoded_samples, config);
+                    config->fprintfs = &fprintfs_pcm_32bit_signed;
                     break;
                 default:
                     fprintf(stderr, "ERROR: Sample bits must be 8, 16, 24, or 32 for PCM. Please specify with '-l' or '--sample-length'\n");
@@ -541,15 +532,19 @@ int encode_pcm(double *samples, void **encoded_samples, swavgen_config_t *config
             switch (config->bytes_per_sample) {
                 case 1:
                     encode_pcm_8bit_unsigned(samples, encoded_samples, config);
+                    config->fprintfs = &fprintfs_pcm_8bit_unsigned;
                     break;
                 case 2:
                     encode_pcm_16bit_unsigned(samples, encoded_samples, config);
+                    config->fprintfs = &fprintfs_pcm_16bit_unsigned;
                     break;
                 case 3:
                     encode_pcm_24bit_unsigned(samples, encoded_samples, config);
+                    config->fprintfs = &fprintfs_pcm_24bit_unsigned;
                     break;
                 case 4:
                     encode_pcm_32bit_unsigned(samples, encoded_samples, config);
+                    config->fprintfs = &fprintfs_pcm_32bit_unsigned;
                     break;
                 default:
                     fprintf(stderr, "ERROR: Sample bits must be 8, 16, 24, or 32 for PCM. Please specify with '-l' or '--sample-length'\n");
@@ -625,14 +620,26 @@ void set_header_ieee_float(swavgen_config_t *config, riff_chunk_t *riff_chunk, f
     }
 }
 
+int fprintfs_ieee_float_32bit(FILE *file, void *encoded_samples, size_t n)
+{
+    return fprintf(file, "%f\n", ((float*) encoded_samples)[n]);
+}
+
+int fprintfs_ieee_float_64bit(FILE *file, void *encoded_samples, size_t n)
+{
+    return fprintf(file, "%lf\n", ((double*) encoded_samples)[n]);
+}
+
 int encode_ieee_float(double *samples, void **encoded_samples, swavgen_config_t *config)
 {
     switch (config->bytes_per_sample) {
         case 4:
             encode_ieee_float_32bit(samples, encoded_samples, config);
+            config->fprintfs = &fprintfs_ieee_float_32bit;
             break;
         case 8:
             encode_ieee_float_64bit(samples, encoded_samples, config);
+            config->fprintfs = &fprintfs_ieee_float_64bit;
             break;
         default:
             fprintf(stderr, "ERROR: Sample bits must be 32 or 64 for float format. Please specify with '-l' or '--sample-length'\n");
@@ -693,32 +700,62 @@ void set_header_a_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_ch
     }
 }
 
+int fprintfs_companding(FILE *file, void *encoded_samples, size_t n)
+{
+    return fprintf(file, "%hhd\n", ((int8_t*) encoded_samples)[n]);
+}
+
+int encode_companding(double *samples, void **encoded_samples, swavgen_config_t *config)
+{
+    switch (config->encoding) {
+        case WAVE_FORMAT_ALAW:
+            encode_a_law(samples, encoded_samples, config);
+            config->fprintfs = &fprintfs_companding;
+            break;
+        case WAVE_FORMAT_MULAW:
+            encode_mu_law(samples, encoded_samples, config);
+            config->fprintfs = &fprintfs_companding;
+            break;
+        case WAVE_FORMAT_PCM:
+        case WAVE_FORMAT_IEEE_FLOAT:
+        case WAVE_FORMAT_EXTENSIBLE:
+        default:
+            return 1;
+    }
+
+    if (config->bytes_per_sample != 1) {
+        fprintf(stderr, "Program defaulted to 8 sample bits. No other option available for A-law/Mu-law\n");
+        config->bytes_per_sample = 1;
+    }
+
+    return 0;
+}
+
+/* A-law and Mu-law implementations were adapted from, and tested with, the
+ * ITU-T Software Tools Library (STL) <https://github.com/openitu/STL> in
+ * Recommendation ITU-T G.191 "Software tools for speech and audio coding standardization"
+ * <http://itu.int/ITU-T/G.191> */
 int8_t convert_pcm_16bit_signed_to_a_law(int16_t x)
 {
     int16_t ix, exp;
     int8_t out;
 
     ix = x < 0          /* 0 <= ix < 2048 */
-        ? (~x) >> 4       /* 1's complement for negative values */
+        ? (~x) >> 4     /* 1's complement for negative values */
         : (x) >> 4;
 
     /* Do more, if exponent > 0 */
     if (ix > 15) {              /* exponent=0 for ix <= 15 */
-        exp = 1;                 /* first step: */
-
-        while (ix > 16 + 15) {    /* find mantissa and exponent */
+        exp = 1;                /* first step: */
+        while (ix > 16 + 15) {  /* find mantissa and exponent */
             ix >>= 1;
             exp++;
         }
-
-        ix -= 16;                 /* second step: remove leading '1' */
-
-        ix += exp << 4;          /* now compute encoded value */
+        ix -= 16;               /* second step: remove leading '1' */
+        ix += exp << 4;         /* now compute encoded value */
     }
 
-    if (x >= 0)
-        ix |= (0x0080);           /* add sign bit */
-
+    if (x >= 0) ix |= (0x0080);      /* add sign bit */
     out = (int8_t) (ix ^ (0x0055));  /* toggle even bits */
 
     return out;
@@ -737,7 +774,6 @@ void encode_a_law(double *samples, void **encoded_samples, swavgen_config_t *con
 
 void set_header_mu_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
-
     /* RIFF Chunk */
     memcpy(riff_chunk->chunkID, "RIFF", 4);
     memcpy(riff_chunk->waveID, "WAVE", 4);
@@ -768,6 +804,10 @@ void set_header_mu_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_c
     }
 }
 
+/* A-law and Mu-law implementations were adapted from, and tested with, the
+ * ITU-T Software Tools Library (STL) <https://github.com/openitu/STL> in
+ * Recommendation ITU-T G.191 "Software tools for speech and audio coding standardization"
+ * <http://itu.int/ITU-T/G.191> */
 int8_t convert_pcm_16bit_signed_to_mu_law(int16_t x)
 {
     int16_t segment;                  /* segment (Table 2/G711, column 1) */
@@ -781,8 +821,7 @@ int8_t convert_pcm_16bit_signed_to_mu_law(int16_t x)
     short absval = x < 0 ? ((~x) >> 2) + 33 : (x >> 2) + 33; /* Absolute value */
     /* 33 is the difference value between the thresholds for A-law and u-law. */
 
-    if (absval > (0x1FFF))       /* limit to < 8192 */
-        absval = (0x1FFF);
+    if (absval > (0x1FFF)) absval = (0x1FFF); /* limit to < 8192 */
 
     /* Determination of sample's segment */
     int16_t temp = absval >> 6;
@@ -804,8 +843,7 @@ int8_t convert_pcm_16bit_signed_to_mu_law(int16_t x)
     out = (int16_t) ((high_nibble << 4) | low_nibble);
 
     /* Add sign bit */
-    if (x >= 0)
-        out = out | (0x0080);
+    if (x >= 0) out = out | (0x0080);
 
     return (int8_t) out;
 }
@@ -819,30 +857,6 @@ void encode_mu_law(double *samples, void **encoded_samples, swavgen_config_t *co
         pcm_sample = convert_double_to_pcm_16bit_signed(samples[n]);
         ((int8_t*) *encoded_samples)[n] = convert_pcm_16bit_signed_to_mu_law(pcm_sample);
     }
-}
-
-int encode_companding(double *samples, void **encoded_samples, swavgen_config_t *config)
-{
-    switch (config->encoding) {
-        case WAVE_FORMAT_ALAW:
-            encode_a_law(samples, encoded_samples, config);
-            break;
-        case WAVE_FORMAT_MULAW:
-            encode_mu_law(samples, encoded_samples, config);
-            break;
-        case WAVE_FORMAT_PCM:
-        case WAVE_FORMAT_IEEE_FLOAT:
-        case WAVE_FORMAT_EXTENSIBLE:
-        default:
-            return 1;
-    }
-
-    if (config->bytes_per_sample != 1) {
-        fprintf(stdout, "Program defaulted to 8 sample bits. No other option available for A-law/Mu-law\n");
-        config->bytes_per_sample = 1;
-    }
-
-    return 0;
 }
 
 void set_header_extensible(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
@@ -881,6 +895,28 @@ void set_header_extensible(swavgen_config_t *config, riff_chunk_t *riff_chunk, f
     }
 }
 
+int fwrite_samples(FILE *file, void *encoded_samples, swavgen_config_t *config)
+{
+    if (!config->numerical) {
+        if (config->bytes_per_sample == 3) {
+            int32_t val;
+
+            for (size_t n = 0; n < config->total_number_of_samples; n++) {
+                val = ((int32_t*) encoded_samples)[n];
+                CHECK_WRITE(fwrite(&val, 3, 1, file), 1);
+            }
+        } else {
+            CHECK_WRITE(fwrite(encoded_samples, config->total_number_of_samples * config->bytes_per_sample, 1, file), 1);
+        }
+    } else {
+        for (size_t n = 0; n < config->total_number_of_samples; n++) {
+            config->fprintfs(file, encoded_samples, n);
+        }
+    }
+
+    return 0;
+}
+
 int write_pcm(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     (void) fact_chunk;
@@ -895,7 +931,7 @@ int write_pcm(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_
     CHECK_WRITE(fwrite(riff_chunk, sizeof(riff_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(fmt_chunk,  used_fmt_chunk,  1, file), 1);
     CHECK_WRITE(fwrite(data_chunk, sizeof(data_chunk_t), 1, file), 1);
-    CHECK_RET(fwrite_data(file, encoded_samples, config));
+    CHECK_RET(fwrite_samples(file, encoded_samples, config));
 
     /* Padding added based on if the data chunk size is odd or even */
     if (config->padding) {
@@ -919,7 +955,7 @@ int write_non_pcm(FILE *file, void *encoded_samples, swavgen_config_t *config, r
     CHECK_WRITE(fwrite(fmt_chunk,  used_fmt_chunk,  1, file), 1);
     CHECK_WRITE(fwrite(fact_chunk, sizeof(fact_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(data_chunk, sizeof(data_chunk_t), 1, file), 1);
-    CHECK_RET(fwrite_data(file, encoded_samples, config));
+    CHECK_RET(fwrite_samples(file, encoded_samples, config));
 
     /* Padding added based on if the data chunk size is odd or even */
     if (config->padding) {
@@ -938,7 +974,7 @@ int write_extensible(FILE *file, void *encoded_samples, swavgen_config_t *config
     CHECK_WRITE(fwrite(fmt_chunk,  sizeof(fmt_chunk_t),  1, file), 1);
     CHECK_WRITE(fwrite(fact_chunk, sizeof(fact_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(data_chunk, sizeof(data_chunk_t), 1, file), 1);
-    CHECK_RET(fwrite_data(file, encoded_samples, config));
+    CHECK_RET(fwrite_samples(file, encoded_samples, config));
 
     /* Padding added based on if the data chunk size is odd or even */
     if (config->padding) {
@@ -956,7 +992,7 @@ int write_raw(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_
     (void) fact_chunk;
     (void) data_chunk;
 
-    CHECK_RET(fwrite_data(file, encoded_samples, config));
+    CHECK_RET(fwrite_samples(file, encoded_samples, config));
 
     return 0;
 }
@@ -984,9 +1020,8 @@ const char *get_channel_maskstr(channel_mask_t *channel_mask)
 
 void print_file_details(swavgen_config_t *config)
 {
-    printf("\n");
-
-    printf("File Name:       %-10s\n"
+    printf("\n"
+           "File Name:       %-10s\n"
            "Wave Type:       %-10s\n"
            "Size:            %-10llu [Bytes]\n"
            "Duration:        %-10.4f [s]\n"
@@ -1095,6 +1130,9 @@ void print_channel_masks(void)
 // TODO: Add a header-only command which could be useful for concatinating files with a WAV header. Add a write_header()
 // TODO: Output the double values to stdout or so a --skip-encoding/-E or something similar. This is important for pipes
 
+// TODO: pass encoded samples as void** instead of void*
+// TODO: DECLARE macros are confusing?
+// TODO: function declarations must all have swavgen_config_t at start
 int main(int argc, char **argv)
 {
     swavgen_config_t config = init_config();

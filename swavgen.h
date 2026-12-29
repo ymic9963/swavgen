@@ -174,6 +174,12 @@
         }\
     }\
 
+#define DEFINE_FPRINTFS(bits, representation, format, cast) \
+    int fprintfs_pcm_##bits##bit_##representation(FILE *file, void *encoded_samples, size_t n)\
+    {\
+        return fprintf(file, format"\n", ((cast*) encoded_samples)[n]);\
+    }\
+
 /* Option macro to store options for getopt_long() and print_help() */
 #define OPTION_LIST \
     X("frequency",           required_argument, 'f', "Wave frequency in Hertz")\
@@ -195,7 +201,7 @@
     X("extensible",          no_argument,       'x', "Use WAV Extensible format")\
     X("numerical",           no_argument,       'n', "Write numerical data. Set -r/--raw as well to skip header output")\
     X("quiet",               no_argument,       'q', "Silence the final output details")\
-    X("raw",                 no_argument,       'R', "Output only the data without a WAV header")\
+    X("raw",                 no_argument,       'R', "Output only the data without a WAV header or padding")\
     X("limiter",             no_argument,       'L', "Limit the wave samples between -1/+1")\
     X("channel-mask-list",   no_argument,       'C', "Print the available channel masks")\
     X("version",             no_argument,       'v', "Version info")\
@@ -585,6 +591,7 @@ typedef struct SwavgenConfig {
     int (*encode)(double*, void**, swavgen_config_t*);
     int (*fgen)(swavgen_config_t*);
     int (*write)(FILE*, void*, swavgen_config_t*, riff_chunk_t*, fmt_chunk_t*, fact_chunk_t*, data_chunk_t*);
+    int (*fprintfs)(FILE*, void*, size_t n); // fprintf sample
 } swavgen_config_t;
 
 swavgen_config_t init_config(void);
@@ -620,19 +627,23 @@ static inline double eqn_saw_approx(swavgen_config_t *config, size_t n, size_t k
 static inline void limiter(double **samples, size_t N);
 static inline int8_t sgn(double x);
 
-int fwrite_data(FILE *file, void *sampled_data, swavgen_config_t *config);
-
+void set_header_pcm(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+int fprintfs_pcm_8bit_signed(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_16bit_signed(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_24bit_signed(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_32bit_signed(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_8bit_unsigned(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_16bit_unsigned(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_24bit_unsigned(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_pcm_32bit_unsigned(FILE *file, void *encoded_samples, size_t n);
 DECLARE_CONVERTER_PCM_SIGNED(8)  // convert_double_to_pcm_8bit_signed()
 DECLARE_CONVERTER_PCM_SIGNED(16) // convert_double_to_pcm_16bit_signed()
 int32_t convert_double_to_pcm_24bit_signed(double sample);
 DECLARE_CONVERTER_PCM_SIGNED(32) // convert_double_to_pcm_32bit_signed()
-
 DECLARE_CONVERTER_PCM_UNSIGNED(8)  // convert_double_to_pcm_8bit_unsigned()
 DECLARE_CONVERTER_PCM_UNSIGNED(16) // convert_double_to_pcm_16bit_unsigned()
 uint32_t convert_double_to_pcm_24bit_unsigned(double sample);
 DECLARE_CONVERTER_PCM_UNSIGNED(32) // convert_double_to_pcm_32bit_unsigned()
-
-void set_header_pcm(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
 int encode_pcm(double *samples, void **encoded_samples, swavgen_config_t *config);
 DECLARE_ENCODER_PCM_SIGNED(8)    // encode_pcm_8bit_signed()
 DECLARE_ENCODER_PCM_SIGNED(16)   // encode_pcm_16bit_signed()
@@ -644,13 +655,16 @@ DECLARE_ENCODER_PCM_UNSIGNED(24) // encode_pcm_24bit_unsigned()
 DECLARE_ENCODER_PCM_UNSIGNED(32) // encode_pcm_32bit_unsigned()
 
 void set_header_ieee_float(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+int fprintfs_ieee_float_32bit(FILE *file, void *encoded_samples, size_t n);
+int fprintfs_ieee_float_64bit(FILE *file, void *encoded_samples, size_t n);
 int encode_ieee_float(double *samples, void **encoded_samples, swavgen_config_t *config);
 void encode_ieee_float_32bit(double *samples, void **encoded_samples, swavgen_config_t *config);
 void encode_ieee_float_64bit(double *samples, void **encoded_samples, swavgen_config_t *config);
 
 void set_header_a_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
-int encode_companding(double *samples, void **encoded_samples, swavgen_config_t *config);
+int fprintfs_companding(FILE *file, void *encoded_samples, size_t n);
 int8_t convert_pcm_16bit_signed_to_a_law(int16_t x);
+int encode_companding(double *samples, void **encoded_samples, swavgen_config_t *config);
 void encode_a_law(double *samples, void **encoded_samples, swavgen_config_t *config);
 
 void set_header_mu_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
@@ -658,6 +672,8 @@ int8_t convert_pcm_16bit_signed_to_mu_law(int16_t x);
 void encode_mu_law(double *samples, void **encoded_samples, swavgen_config_t *config);
 
 void set_header_extensible(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+
+int fwrite_samples(FILE *file, void *sampled_data, swavgen_config_t *config);
 
 int write_pcm(FILE *file, void *sampled_data, swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
 int write_non_pcm(FILE *file, void *sampled_data, swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);

@@ -434,14 +434,14 @@ static inline int8_t sgn(double x)
     return x >= 0 ? 1 : -1;
 }
 
-DEFINE_FPRINTFS(8, signed, "%hhd", int8_t)   // fprintfs_pcm_8bit_signed() 
-DEFINE_FPRINTFS(16,signed, "%hd",  int16_t)  // fprintfs_pcm_16bit_signed()
-DEFINE_FPRINTFS(24,signed, "%d",   int32_t)  // fprintfs_pcm_24bit_signed()
-DEFINE_FPRINTFS(32,signed, "%d",   int32_t)  // fprintfs_pcm_32bit_signed()
-DEFINE_FPRINTFS(8, unsigned, "%hhu", int8_t)  // fprintfs_pcm_8bit_unsigned()
-DEFINE_FPRINTFS(16,unsigned, "%hu",  int16_t) // fprintfs_pcm_16bit_unsigned()
-DEFINE_FPRINTFS(24,unsigned, "%u",   int32_t) // fprintfs_pcm_24bit_unsigned()
-DEFINE_FPRINTFS(32,unsigned, "%u",   int32_t) // fprintfs_pcm_32bit_unsigned()
+DEFINE_FPRINTFS_PCM(8, signed, "%hhd", int8_t)   // fprintfs_pcm_8bit_signed() 
+DEFINE_FPRINTFS_PCM(16,signed, "%hd",  int16_t)  // fprintfs_pcm_16bit_signed()
+DEFINE_FPRINTFS_PCM(24,signed, "%d",   int32_t)  // fprintfs_pcm_24bit_signed()
+DEFINE_FPRINTFS_PCM(32,signed, "%d",   int32_t)  // fprintfs_pcm_32bit_signed()
+DEFINE_FPRINTFS_PCM(8, unsigned, "%hhu", int8_t)  // fprintfs_pcm_8bit_unsigned()
+DEFINE_FPRINTFS_PCM(16,unsigned, "%hu",  int16_t) // fprintfs_pcm_16bit_unsigned()
+DEFINE_FPRINTFS_PCM(24,unsigned, "%u",   int32_t) // fprintfs_pcm_24bit_unsigned()
+DEFINE_FPRINTFS_PCM(32,unsigned, "%u",   int32_t) // fprintfs_pcm_32bit_unsigned()
 
 DEFINE_CONVERTER_PCM_SIGNED(8)  // convert_double_to_pcm_8bit_signed()
 DEFINE_CONVERTER_PCM_SIGNED(16) // convert_double_to_pcm_16bit_signed()
@@ -498,26 +498,26 @@ void set_header_pcm(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chun
     }
 }
 
-int encode_pcm(double *samples, void **encoded_samples, swavgen_config_t *config)
+int encode_pcm(swavgen_config_t *config, double *samples, void **encoded_samples)
 {
     switch (config->representation) {
         case SIGNED:
 
             switch (config->bytes_per_sample) {
                 case 1:
-                    encode_pcm_8bit_signed(samples, encoded_samples, config);
+                    encode_pcm_8bit_signed(config, samples, encoded_samples);
                     config->fprintfs = &fprintfs_pcm_8bit_signed;
                     break;
                 case 2:
-                    encode_pcm_16bit_signed(samples, encoded_samples, config);
+                    encode_pcm_16bit_signed(config, samples, encoded_samples);
                     config->fprintfs = &fprintfs_pcm_16bit_signed;
                     break;
                 case 3:
-                    encode_pcm_24bit_signed(samples, encoded_samples, config);
+                    encode_pcm_24bit_signed(config, samples, encoded_samples);
                     config->fprintfs = &fprintfs_pcm_24bit_signed;
                     break;
                 case 4:
-                    encode_pcm_32bit_signed(samples, encoded_samples, config);
+                    encode_pcm_32bit_signed(config, samples, encoded_samples);
                     config->fprintfs = &fprintfs_pcm_32bit_signed;
                     break;
                 default:
@@ -531,19 +531,19 @@ int encode_pcm(double *samples, void **encoded_samples, swavgen_config_t *config
 
             switch (config->bytes_per_sample) {
                 case 1:
-                    encode_pcm_8bit_unsigned(samples, encoded_samples, config);
+                    encode_pcm_8bit_unsigned(config, samples, encoded_samples);
                     config->fprintfs = &fprintfs_pcm_8bit_unsigned;
                     break;
                 case 2:
-                    encode_pcm_16bit_unsigned(samples, encoded_samples, config);
+                    encode_pcm_16bit_unsigned(config, samples, encoded_samples);
                     config->fprintfs = &fprintfs_pcm_16bit_unsigned;
                     break;
                 case 3:
-                    encode_pcm_24bit_unsigned(samples, encoded_samples, config);
+                    encode_pcm_24bit_unsigned(config, samples, encoded_samples);
                     config->fprintfs = &fprintfs_pcm_24bit_unsigned;
                     break;
                 case 4:
-                    encode_pcm_32bit_unsigned(samples, encoded_samples, config);
+                    encode_pcm_32bit_unsigned(config, samples, encoded_samples);
                     config->fprintfs = &fprintfs_pcm_32bit_unsigned;
                     break;
                 default:
@@ -570,7 +570,7 @@ DEFINE_ENCODER_PCM_UNSIGNED(8)  // encode_pcm_8bit_unsigned()
 DEFINE_ENCODER_PCM_UNSIGNED(16) // encode_pcm_16bit_unsigned()
 DEFINE_ENCODER_PCM_UNSIGNED(32) // encode_pcm_32bit_unsigned()
                            
-void encode_pcm_24bit_signed(double *samples, void **encoded_samples, swavgen_config_t *config)
+void encode_pcm_24bit_signed(swavgen_config_t *config, double *samples, void **encoded_samples)
 {
     *encoded_samples = (int32_t*) calloc(config->total_number_of_samples, sizeof(int32_t));
 
@@ -579,7 +579,7 @@ void encode_pcm_24bit_signed(double *samples, void **encoded_samples, swavgen_co
     }
 }
 
-void encode_pcm_24bit_unsigned(double *samples, void **encoded_samples, swavgen_config_t *config)
+void encode_pcm_24bit_unsigned(swavgen_config_t *config, double *samples, void **encoded_samples)
 {
     *encoded_samples = (uint32_t*) calloc(config->total_number_of_samples, sizeof(uint32_t));
 
@@ -630,15 +630,15 @@ int fprintfs_ieee_float_64bit(FILE *file, void *encoded_samples, size_t n)
     return fprintf(file, "%lf\n", ((double*) encoded_samples)[n]);
 }
 
-int encode_ieee_float(double *samples, void **encoded_samples, swavgen_config_t *config)
+int encode_ieee_float(swavgen_config_t *config, double *samples, void **encoded_samples)
 {
     switch (config->bytes_per_sample) {
         case 4:
-            encode_ieee_float_32bit(samples, encoded_samples, config);
+            encode_ieee_float_32bit(config, samples, encoded_samples);
             config->fprintfs = &fprintfs_ieee_float_32bit;
             break;
         case 8:
-            encode_ieee_float_64bit(samples, encoded_samples, config);
+            encode_ieee_float_64bit(config, samples, encoded_samples);
             config->fprintfs = &fprintfs_ieee_float_64bit;
             break;
         default:
@@ -650,7 +650,7 @@ int encode_ieee_float(double *samples, void **encoded_samples, swavgen_config_t 
     return 0;
 }
 
-void encode_ieee_float_32bit(double *samples, void **encoded_samples, swavgen_config_t *config)
+void encode_ieee_float_32bit(swavgen_config_t *config, double *samples, void **encoded_samples)
 {
     *encoded_samples = (float*) calloc(config->total_number_of_samples, sizeof(float));
 
@@ -659,7 +659,7 @@ void encode_ieee_float_32bit(double *samples, void **encoded_samples, swavgen_co
     }
 }
 
-void encode_ieee_float_64bit(double *samples, void **encoded_samples, swavgen_config_t *config)
+void encode_ieee_float_64bit(swavgen_config_t *config, double *samples, void **encoded_samples)
 {
     *encoded_samples = (double*) calloc(config->total_number_of_samples, sizeof(double));
 
@@ -705,15 +705,15 @@ int fprintfs_companding(FILE *file, void *encoded_samples, size_t n)
     return fprintf(file, "%hhd\n", ((int8_t*) encoded_samples)[n]);
 }
 
-int encode_companding(double *samples, void **encoded_samples, swavgen_config_t *config)
+int encode_companding(swavgen_config_t *config, double *samples, void **encoded_samples)
 {
     switch (config->encoding) {
         case WAVE_FORMAT_ALAW:
-            encode_a_law(samples, encoded_samples, config);
+            encode_a_law(config, samples, encoded_samples);
             config->fprintfs = &fprintfs_companding;
             break;
         case WAVE_FORMAT_MULAW:
-            encode_mu_law(samples, encoded_samples, config);
+            encode_mu_law(config, samples, encoded_samples);
             config->fprintfs = &fprintfs_companding;
             break;
         case WAVE_FORMAT_PCM:
@@ -761,7 +761,7 @@ int8_t convert_pcm_16bit_signed_to_a_law(int16_t x)
     return out;
 }
 
-void encode_a_law(double *samples, void **encoded_samples, swavgen_config_t *config)
+void encode_a_law(swavgen_config_t *config, double *samples, void **encoded_samples)
 {
     int16_t pcm_sample;
     *encoded_samples = (int8_t*) calloc(config->total_number_of_samples, sizeof(int8_t));
@@ -848,7 +848,7 @@ int8_t convert_pcm_16bit_signed_to_mu_law(int16_t x)
     return (int8_t) out;
 }
 
-void encode_mu_law(double *samples, void **encoded_samples, swavgen_config_t *config)
+void encode_mu_law(swavgen_config_t *config, double *samples, void **encoded_samples)
 {
     int16_t pcm_sample;
     *encoded_samples = (int8_t*) calloc(config->total_number_of_samples, sizeof(int8_t));
@@ -917,7 +917,7 @@ int fwrite_samples(FILE *file, void *encoded_samples, swavgen_config_t *config)
     return 0;
 }
 
-int write_pcm(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     (void) fact_chunk;
 
@@ -942,7 +942,7 @@ int write_pcm(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_
     return 0;
 }
 
-int write_non_pcm(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_non_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     /* Calculating the unused format chunk members to fix the effect of padding */
     size_t unused_fmt_chunk = sizeof(fmt_chunk->wValidBitsPerSample) + sizeof(fmt_chunk->dwChannelMask) + sizeof(fmt_chunk->SubFormat);
@@ -966,7 +966,7 @@ int write_non_pcm(FILE *file, void *encoded_samples, swavgen_config_t *config, r
     return 0;
 }
 
-int write_extensible(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_extensible(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     riff_chunk->chunk_size = (uint32_t) (sizeof(riff_chunk->waveID) + sizeof(*fmt_chunk) + sizeof(*fact_chunk) + sizeof(*data_chunk) + (config->total_number_of_samples * config->bytes_per_sample) + config->padding);
 
@@ -985,7 +985,7 @@ int write_extensible(FILE *file, void *encoded_samples, swavgen_config_t *config
     return 0;
 }
 
-int write_raw(FILE *file, void *encoded_samples, swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_raw(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
 {
     (void) riff_chunk;
     (void) fmt_chunk;
@@ -1131,8 +1131,8 @@ void print_channel_masks(void)
 // TODO: Output the double values to stdout or so a --skip-encoding/-E or something similar. This is important for pipes
 
 // TODO: pass encoded samples as void** instead of void*
-// TODO: DECLARE macros are confusing?
 // TODO: function declarations must all have swavgen_config_t at start
+// TODO: combine signed unsigned pcm macros?
 int main(int argc, char **argv)
 {
     swavgen_config_t config = init_config();
@@ -1169,7 +1169,7 @@ int main(int argc, char **argv)
 
     /* Encode the samples */
     void *encoded_samples = NULL;
-    CHECK_ERR(config.encode(samples, &encoded_samples, &config));
+    CHECK_ERR(config.encode(&config, samples, &encoded_samples));
 
     FILE *file;
     if (!(strcmp(config.filename, "-"))) {
@@ -1197,9 +1197,9 @@ int main(int argc, char **argv)
 
     /* Output the chunks */
     CHECK_ERR(config.write(
+                &config,
                 file,
                 encoded_samples,
-                &config,
                 &riff_chunk,
                 &fmt_chunk,
                 &fact_chunk,

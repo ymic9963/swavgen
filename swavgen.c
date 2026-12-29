@@ -910,7 +910,7 @@ int fwrite_samples(FILE *file, void *encoded_samples, swavgen_config_t *config)
         }
     } else {
         for (size_t n = 0; n < config->total_number_of_samples; n++) {
-            config->fprintfs(file, encoded_samples, n);
+            config->fprintfs(file, encoded_samples, n); // TODO: Error check?
         }
     }
 
@@ -1127,11 +1127,8 @@ void print_channel_masks(void)
 // TODO: Implement more formats like IMA ADPCM, GSM, etc. ADD GitHUB issue for this after merge to main
 // TODO: Add tool details to the generated .wav file.
 // TODO: Add phase shift option. Calculate sample offset from angle then add this offset to n and N in loop!
-// TODO: Add a header-only command which could be useful for concatinating files with a WAV header. Add a write_header()
-// TODO: Output the double values to stdout or so a --skip-encoding/-E or something similar. This is important for pipes
 
 // TODO: pass encoded samples as void** instead of void*
-// TODO: function declarations must all have swavgen_config_t at start
 // TODO: combine signed unsigned pcm macros?
 int main(int argc, char **argv)
 {

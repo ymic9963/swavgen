@@ -35,6 +35,7 @@ swavgen_config_t init_config(void)
     config.valid_bits = 8 * 8; // bytes_per_sample * 8
     config.representation = SIGNED;
     config.seed = UINT32_MAX; // initialise the random seed
+    config.comment_code = COMMENT_NONE;
 
     return config;
 }
@@ -294,7 +295,8 @@ int set_functions(swavgen_config_t *config)
                 config->eqn = &eqn_saw_approx;
                 break;
             case RANDOM:
-                config->eqn = &eqn_random; // TODO: comment on approx random not existing
+                config->eqn = &eqn_random;
+                config->comment_code = COMMENT_RANDOM_APPROX;
                 break;
             default:
                 fprintf(stderr, "ERROR: Wave type '%c' not implemented\n", config->type);
@@ -339,6 +341,14 @@ int set_functions(swavgen_config_t *config)
 
     if (config->raw) {
         config->write = &write_raw;
+    }
+
+    if (config->representation == UNSIGNED && config->bytes_per_sample != 1) {
+        config->comment_code = COMMENT_WAV_UNISGNED_PCM;
+    }
+
+    if (config->encoding == WAVE_FORMAT_PCM && config->type == SAW && config->approx != 0) {
+        config->comment_code = COMMENT_SAW_APPROX_PCM;
     }
 
     return 0;
@@ -412,21 +422,19 @@ void wave_generator_approx(swavgen_config_t *config, double **samples)
 
 static inline double eqn_square_approx(swavgen_config_t *config, size_t n, size_t k)
 {
+    // TODO: wikipedia says it's k-1 ??
     return config->a * sin(2 * M_PI * (2 * (double) k + 1) * config->f * (double) n / (config->f_s * config->channels)) / (2 * (double) k + 1);
 }
 
 static inline double eqn_triangle_approx(swavgen_config_t *config, size_t n, size_t k)
 {
-    //FIX:
+    //TODO: FIX: return config->a * 8 / pow(M_PI, 2) * (pow(-1, (double) k) / pow((double) n, 2)) * (sin(2 * M_PI * config->f * (double)n ));
     return config->a * 8 * pow(-1, (double) k) * sin(2 * M_PI * (2 * (double) k + 1) * config->f * (double) n / (config->f_s * config->channels)) / pow((2 * (double) k + 1) * M_PI, 2);
 }
 
 static inline double eqn_saw_approx(swavgen_config_t *config, size_t n, size_t k)
 {
-    // TODO: phase does not work
     return -2 * config->a * pow(-1, (double) k) * sin(2 * M_PI * (double) k * config->f * (double) n / (config->f_s * config->channels)) / ((double) k * M_PI);
-    //FIX: Encoding causes some samples to flip around, PCM encoding expects values of -1 to 1. Use float if that is not desired, but higher harmonics fix the issue, or amplitude = 0.5.
-    //TODO: Add note for above
 }
 
 static inline void limiter(double **samples, size_t N)
@@ -1031,6 +1039,16 @@ const char *get_channel_maskstr(channel_mask_t *channel_mask)
     return str;
 }
 
+const char* get_commentstr(comment_t *comment)
+{
+#define X(type, comment) case type: return comment;
+    switch(*comment){
+        COMMENT_CODES_LIST 
+        default: return "None";
+    }
+#undef X
+}
+
 void print_file_details(swavgen_config_t *config)
 {
     printf("\n"
@@ -1080,10 +1098,8 @@ void print_file_details(swavgen_config_t *config)
            "Channel Mask:    %s\n" : "\r",
            get_channel_maskstr(&config->channel_mask));
 
-    if (config->representation == UNSIGNED && config->bytes_per_sample != 1) {
-        // TODO: comment
-        printf("WARNING: Unsigned %d-bit PCM isn't supported by the WAVE format but sure here you go\n", config->bytes_per_sample * 8);
-    }
+    printf("Comment:         %s\n",
+            get_commentstr(&config->comment_code));
 
     printf("\n");
 }
@@ -1142,8 +1158,6 @@ void print_channel_masks(void)
 
 // TODO: Implement more formats like IMA ADPCM, GSM, etc. ADD GitHUB issue for this after merge to main
 // TODO: Add tool details to the generated .wav file.
-// TODO: Add a Comment: field where something can be added for a particular generation? Maybe add a switch-case for potential errors that can happen.
-// have a get_commentstr() where it checks for flags which are set somewhere in the program.
 // TODO: add docs with equations nad sources. Maybe have an APPENDIX.md
 // TODO: PWM
 

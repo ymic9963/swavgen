@@ -541,6 +541,18 @@ const channel_mask_data_t channel_masks[] = {
 #undef X
 const uint8_t CHANNEL_MASKS_SIZE = sizeof(channel_masks)/sizeof(channel_mask_data_t);
 
+#define COMMENT_CODES_LIST \
+    X(COMMENT_NONE, "None")\
+    X(COMMENT_WAV_UNISGNED_PCM, "WAV format only supports 8-bit unsigned PCM\n")\
+    X(COMMENT_RANDOM_APPROX, "Approximating random waves makes no sense\n")\
+    X(COMMENT_SAW_APPROX_PCM, "Encoding causes some samples to flip around because of Gibbs phenomenon\n")\
+
+#define X(type, comment) type,
+typedef enum {
+    COMMENT_CODES_LIST
+}comment_t;
+#undef X
+
 typedef struct SwavgenConfig swavgen_config_t;
 
 typedef struct SwavgenConfig {
@@ -559,6 +571,7 @@ typedef struct SwavgenConfig {
     double phase_rad;  // phase offset
     double phase_deg;
     size_t sample_offset;
+    comment_t comment_code;
 
     /* Output file */
     char *filename;
@@ -686,6 +699,7 @@ const char *get_encodingstr(encoding_t *val);
 const char *get_representationstr(representation_t *val);
 const char *get_notestr(note_t *val);
 const char *get_channel_maskstr(channel_mask_t *channel_mask);
+const char* get_commentstr(comment_t *comment);
 
 void print_file_details(swavgen_config_t *config);
 void print_channel_masks(void);

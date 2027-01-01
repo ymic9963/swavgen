@@ -513,7 +513,6 @@ void set_header_pcm(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chun
     memcpy(data_chunk->chunkID, "data", 4);
     data_chunk->chunk_size = (uint32_t) (config->bytes_per_sample * config->total_number_of_samples);
 
-    /* Check if padding is necessary */
     if (data_chunk->chunk_size % 2 != 0) {
         config->padding = 1;
     }
@@ -635,7 +634,6 @@ void set_header_ieee_float(swavgen_config_t *config, riff_chunk_t *riff_chunk, f
     memcpy(data_chunk->chunkID, "data", 4);
     data_chunk->chunk_size = (uint32_t) (config->bytes_per_sample * config->total_number_of_samples);
 
-    /* Check if padding is necessary */
     if (data_chunk->chunk_size % 2 != 0) {
         config->padding = 1;
     }
@@ -715,7 +713,6 @@ void set_header_a_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_ch
     memcpy(data_chunk->chunkID, "data", 4);
     data_chunk->chunk_size = (uint32_t) (config->bytes_per_sample * config->total_number_of_samples);
 
-    /* Check if padding is necessary */
     if (data_chunk->chunk_size % 2 != 0) {
         config->padding = 1;
     }
@@ -819,7 +816,6 @@ void set_header_mu_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_c
     memcpy(data_chunk->chunkID, "data", 4);
     data_chunk->chunk_size = (uint32_t) (config->bytes_per_sample * config->total_number_of_samples);
 
-    /* Check if padding is necessary */
     if (data_chunk->chunk_size % 2 != 0) {
         config->padding = 1;
     }
@@ -910,7 +906,6 @@ void set_header_extensible(swavgen_config_t *config, riff_chunk_t *riff_chunk, f
     memcpy(data_chunk->chunkID, "data", 4);
     data_chunk->chunk_size = (uint32_t) (config->bytes_per_sample * config->total_number_of_samples);
 
-    /* Check if padding is necessary */
     if (data_chunk->chunk_size % 2 != 0) {
         config->padding = 1;
     }
@@ -954,7 +949,6 @@ int write_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_
     CHECK_WRITE(fwrite(data_chunk, sizeof(data_chunk_t), 1, file), 1);
     CHECK_RET(fwrite_samples(file, encoded_samples, config));
 
-    /* Padding added based on if the data chunk size is odd or even */
     if (config->padding) {
         uint8_t padding = 0;
         CHECK_WRITE(fwrite(&padding, sizeof(padding), 1, file), 1);
@@ -978,7 +972,6 @@ int write_non_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, r
     CHECK_WRITE(fwrite(data_chunk, sizeof(data_chunk_t), 1, file), 1);
     CHECK_RET(fwrite_samples(file, encoded_samples, config));
 
-    /* Padding added based on if the data chunk size is odd or even */
     if (config->padding) {
         uint8_t padding = 0;
         CHECK_WRITE(fwrite(&padding, sizeof(padding), 1, file), 1);
@@ -997,7 +990,6 @@ int write_extensible(swavgen_config_t *config, FILE *file, void *encoded_samples
     CHECK_WRITE(fwrite(data_chunk, sizeof(data_chunk_t), 1, file), 1);
     CHECK_RET(fwrite_samples(file, encoded_samples, config));
 
-    /* Padding added based on if the data chunk size is odd or even */
     if (config->padding) {
         uint8_t padding = 0;
         CHECK_WRITE(fwrite(&padding, sizeof(padding), 1, file), 1);
@@ -1160,6 +1152,7 @@ void print_channel_masks(void)
 // TODO: Add tool details to the generated .wav file.
 // TODO: add docs with equations nad sources. Maybe have an APPENDIX.md
 // TODO: PWM
+// TODO: Confirm wave generation
 
 int main(int argc, char **argv)
 {
@@ -1222,6 +1215,10 @@ int main(int argc, char **argv)
         _setmode(_fileno(stdout), _O_BINARY);
     }
 #endif
+    // init func for a list_info_chunk
+    // make note that it's actually two chunks in one struct
+    // pass chunk into write()
+    // do checks on whether to write chunk or not
 
     /* Output the chunks */
     CHECK_ERR(config.write(

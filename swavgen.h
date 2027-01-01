@@ -582,7 +582,7 @@ typedef struct SwavgenConfig {
     encoding_t encoding;
     uint16_t valid_bits;
     channel_mask_t channel_mask;
-    uint8_t padding;
+    uint8_t padding; // added if data chunk size is odd
 
     /* Number of waves used for approximation */ 
     uint64_t approx;

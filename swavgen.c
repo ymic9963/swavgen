@@ -42,7 +42,7 @@ swavgen_config_t init_config(void)
 DEFINE_PARSER(uint8_t, strtol(optarg, &endptr, 10), UINT8_MAX, 0)       // parse_uint8_t()
 DEFINE_PARSER(uint32_t, strtoul(optarg, &endptr, 10), UINT32_MAX, 0)    // parse_uint32_t()
 DEFINE_PARSER(uint64_t, strtoul(optarg, &endptr, 10), UINT64_MAX, 0)    // parse_uint64_t()
-DEFINE_PARSER(float, strtof(optarg, &endptr), FLT_MAX, FLT_MIN)         // parse_float()
+DEFINE_PARSER(double, strtod(optarg, &endptr), FLT_MAX, FLT_MIN)        // parse_double()
 
 DEFINE_SETTER(wave_type, WAVE_TYPES_SIZE, "wave type")                       // set_wave_type()
 DEFINE_SETTER(encoding, ENCODINGS_SIZE, "encoding")                          // set_encoding()
@@ -141,24 +141,24 @@ int get_options(int argc, char **argv, swavgen_config_t *config)
                 CHECK_RET(set_encoding(optarg, &config->encoding));
                 break;
             case 'f':
-                config->f = parse_float(optarg);
+                config->f = parse_double(optarg);
                 config->T = 1.0f / config->f;
                 break;
             case 'T':
-                config->T = parse_float(optarg);
+                config->T = parse_double(optarg);
                 config->f = 1 / config->T;
                 break;
             case 's':
                 config->f_s = parse_uint32_t(optarg);
                 break;
             case 'd':
-                config->duration = parse_float(optarg);
+                config->duration = parse_double(optarg);
                 break;
             case 'N':
                 config->total_number_of_samples = parse_uint64_t(optarg);
                 break;
             case 'a':
-                config->a = parse_float(optarg);
+                config->a = parse_double(optarg);
                 break;
             case 'l':
                 config->valid_bits = parse_uint8_t(optarg);
@@ -188,6 +188,10 @@ int get_options(int argc, char **argv, swavgen_config_t *config)
                 break;
             case 'S':
                 config->seed = parse_uint32_t(optarg);
+                break;
+            case 'P':
+                config->phase_deg = parse_double(optarg);
+                config->phase_rad = config->phase_deg * M_PI / 180;
                 break;
             case 'R':
                 config->raw = true;
@@ -242,6 +246,12 @@ int get_options(int argc, char **argv, swavgen_config_t *config)
         config->total_number_of_samples = (size_t) (config->f_s * config->duration * config->channels);
     }
 
+    /* Calculate sample offset */
+    if (config->phase_deg  != 0) {
+        // TODO: truncation good enough or should it be +1?
+        config->sample_offset = (size_t) (config->f_s * config->phase_rad / (2 * M_PI * config->f));
+    }
+
     return 0;
 }
 
@@ -284,7 +294,7 @@ int set_functions(swavgen_config_t *config)
                 config->eqn = &eqn_saw_approx;
                 break;
             case RANDOM:
-                config->eqn = &eqn_random;
+                config->eqn = &eqn_random; // TODO: comment on approx random not existing
                 break;
             default:
                 fprintf(stderr, "ERROR: Wave type '%c' not implemented\n", config->type);
@@ -338,8 +348,8 @@ void wave_generator(swavgen_config_t *config, double **samples)
 {
     *samples = calloc(config->total_number_of_samples, sizeof(double));
 
-    for (size_t n = 0; n < config->total_number_of_samples; n++) {
-        (*samples)[n] = config->eqn(config, n, (size_t) NULL);
+    for (size_t n = 0 + config->sample_offset; n < config->total_number_of_samples + config->sample_offset; n++) {
+        (*samples)[n - config->sample_offset] = config->eqn(config, n, (size_t) NULL);
     }
 }
 
@@ -347,15 +357,15 @@ static inline double eqn_sine(swavgen_config_t *config, size_t n, size_t k)
 {
     (void) k; // unused
 
-    // a * sine(2pi * f * n / (f_s * ch)
-    return config->a * sin((2 * M_PI * config->f * (double) n / (config->f_s * config->channels)));
+    // a * sine(2pi * f * n / (f_s * ch))
+    return config->a * sin(2 * M_PI * config->f * (double) n / (config->f_s * config->channels));
 }
 
 static inline double eqn_square(swavgen_config_t *config, size_t n, size_t k)
 {
     (void) k; // unused
 
-    // a * sgn(sine(2pi * f * n / (f_s * ch))
+    // a * sgn(sine(2pi * f * n / (f_s * ch)))
     return config->a * (double) sgn(sin(2 * M_PI * config->f * (double) n / (config->f_s * config->channels)));
 }
 
@@ -394,8 +404,8 @@ void wave_generator_approx(swavgen_config_t *config, double **samples)
     *samples = calloc(config->total_number_of_samples, sizeof(double));
 
     for (uint64_t k = 1; k <= config->approx; k++) {
-        for (size_t n = 0; n < config->total_number_of_samples; n++) {
-            (*samples)[n] += config->eqn(config, n, k);
+        for (size_t n = 0 + config->sample_offset; n < config->total_number_of_samples + config->sample_offset; n++) {
+            (*samples)[n - config->sample_offset] += config->eqn(config, n, k);
         } 
     }
 }
@@ -407,13 +417,16 @@ static inline double eqn_square_approx(swavgen_config_t *config, size_t n, size_
 
 static inline double eqn_triangle_approx(swavgen_config_t *config, size_t n, size_t k)
 {
+    //FIX:
     return config->a * 8 * pow(-1, (double) k) * sin(2 * M_PI * (2 * (double) k + 1) * config->f * (double) n / (config->f_s * config->channels)) / pow((2 * (double) k + 1) * M_PI, 2);
 }
 
 static inline double eqn_saw_approx(swavgen_config_t *config, size_t n, size_t k)
 {
+    // TODO: phase does not work
     return -2 * config->a * pow(-1, (double) k) * sin(2 * M_PI * (double) k * config->f * (double) n / (config->f_s * config->channels)) / ((double) k * M_PI);
     //FIX: Encoding causes some samples to flip around, PCM encoding expects values of -1 to 1. Use float if that is not desired, but higher harmonics fix the issue, or amplitude = 0.5.
+    //TODO: Add note for above
 }
 
 static inline void limiter(double **samples, size_t N)
@@ -1029,6 +1042,7 @@ void print_file_details(swavgen_config_t *config)
            "Sampling Freq.:  %-10u [Hz]\n"
            "Tone Freq.:      %-10.3f [Hz]\n"
            "Wave Period:     %-10.4f [ms]\n"
+           "Phase:           %-10.4f [degrees]\n"
            "Total Samples:   %-10llu\n"
            "Channels:        %-10d\n"
            "Sample Length:   %-10d [bits]\n"
@@ -1041,6 +1055,7 @@ void print_file_details(swavgen_config_t *config)
            config->f_s,
            config->f,
            config->T,
+           config->phase_deg,
            config->total_number_of_samples,
            config->channels,
            config->valid_bits,
@@ -1066,6 +1081,7 @@ void print_file_details(swavgen_config_t *config)
            get_channel_maskstr(&config->channel_mask));
 
     if (config->representation == UNSIGNED && config->bytes_per_sample != 1) {
+        // TODO: comment
         printf("WARNING: Unsigned %d-bit PCM isn't supported by the WAVE format but sure here you go\n", config->bytes_per_sample * 8);
     }
 
@@ -1126,10 +1142,11 @@ void print_channel_masks(void)
 
 // TODO: Implement more formats like IMA ADPCM, GSM, etc. ADD GitHUB issue for this after merge to main
 // TODO: Add tool details to the generated .wav file.
-// TODO: Add phase shift option. Calculate sample offset from angle then add this offset to n and N in loop!
+// TODO: Add a Comment: field where something can be added for a particular generation? Maybe add a switch-case for potential errors that can happen.
+// have a get_commentstr() where it checks for flags which are set somewhere in the program.
+// TODO: add docs with equations nad sources. Maybe have an APPENDIX.md
+// TODO: PWM
 
-// TODO: pass encoded samples as void** instead of void*
-// TODO: combine signed unsigned pcm macros?
 int main(int argc, char **argv)
 {
     swavgen_config_t config = init_config();

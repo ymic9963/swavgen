@@ -189,9 +189,11 @@
     X("channels",            required_argument, 'c', "Number of channels to be used per frame")\
     X("output",              required_argument, 'o', "Output file name. Use '-' for stdout")\
     X("valid-bits",          required_argument, 'b', "Valid bits in the sample. Doesn't seem to do anything and is purely informational. Must be less than the sample length")\
-    X("channel-mask",        required_argument, 'm', "Specify the comma separated channel mask to be used for panning. Select from '-C/--channel-mask-list'")\
-    X("approx",              required_argument, 'p', "Specify an amount of waves to use to approximate the final wave using additive synthesis instead of pure digitally created waves")\
-    X("note",                required_argument, 'u', "Specify a note using Scientific Pitch Notation e.g. C4, A#5, Bb3")\
+    X("channel-mask",        required_argument, 'm', "Comma separated channel mask to be used for panning. Select from '-C/--channel-mask-list'")\
+    X("approx",              required_argument, 'p', "Amount of waves to use to approximate the final wave using additive synthesis instead of pure digitally created waves")\
+    X("note",                required_argument, 'u', "Note using Scientific Pitch Notation e.g. C4, A#5, Bb3")\
+    X("seed",                required_argument, 'S', "Seed to use for generating a random wave")\
+    X("phase",               required_argument, 'P', "Phase offset in degrees")\
     X("extensible",          no_argument,       'x', "Use WAV Extensible format")\
     X("numerical",           no_argument,       'n', "Write numerical data. Set -r/--raw as well to skip header output")\
     X("quiet",               no_argument,       'q', "Silence the final output details")\
@@ -201,7 +203,7 @@
     X("version",             no_argument,       'v', "Version info")\
     X("help",                no_argument,       'h', "Print this page")
 
-#define GETOPT_OPTIONS "f:w:e:T:s:d:N:a:l:r:c:o:b:m:p:u:xnqRLCvh"
+#define GETOPT_OPTIONS "f:w:e:T:s:d:N:a:l:r:c:o:b:m:p:u:P:xnqRLCvh"
 
 #define X(long, arg, short, desc) {long, arg, NULL, short},
 static struct option long_options[] = {
@@ -554,6 +556,9 @@ typedef struct SwavgenConfig {
     representation_t representation; // PCM only
     note_t note;       // music note
     uint32_t seed;     // srand() seed
+    double phase_rad;  // phase offset
+    double phase_deg;
+    size_t sample_offset;
 
     /* Output file */
     char *filename;
@@ -593,7 +598,7 @@ swavgen_config_t init_config(void);
 uint8_t parse_uint8_t(char *_optarg);
 uint32_t parse_uint32_t(char *_optarg);
 uint64_t parse_uint64_t(char *_optarg);
-float parse_float(char *_optarg);
+double parse_double(char *_optarg);
 
 int set_functions(swavgen_config_t *config);
 int set_wave_type(char *_optarg, wave_type_t *val);

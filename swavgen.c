@@ -31,8 +31,8 @@ swavgen_config_t init_config(void)
     config.channels = 1;
     config.filename = "swavgen.wav";
     config.encoding = WAVE_FORMAT_IEEE_FLOAT;
-    config.bytes_per_sample = 8; // default to 64-bit samples
-    config.valid_bits = 8 * 8; // bytes_per_sample * 8
+    config.bytes_per_sample = 4; // default to 32-bit samples
+    config.valid_bits = 4 * 8; // bytes_per_sample * 8
     config.representation = SIGNED;
     config.seed = UINT32_MAX; // initialise the random seed
     config.comment_code = COMMENT_NONE;
@@ -40,6 +40,19 @@ swavgen_config_t init_config(void)
     return config;
 }
 
+list_info_chunk_t init_list_info(void)
+{
+    list_info_chunk_t list_info_chunk = {0};
+
+    memcpy(list_info_chunk.chunkID, "LIST", 4);
+    memcpy(list_info_chunk.list_type, "INFO", 4);
+    memcpy(list_info_chunk.tags.tagID, "ISFT", 4);
+    memcpy(list_info_chunk.tags.text, VERSION_STR_SHORT, strlen(VERSION_STR_SHORT));
+    list_info_chunk.tags.tag_size = sizeof(list_info_chunk.tags.text);
+    list_info_chunk.chunk_size = sizeof(list_info_chunk.list_type) + sizeof(list_info_chunk.tags);
+
+    return list_info_chunk;
+}
 DEFINE_PARSER(uint8_t, strtol(optarg, &endptr, 10), UINT8_MAX, 0)       // parse_uint8_t()
 DEFINE_PARSER(uint32_t, strtoul(optarg, &endptr, 10), UINT32_MAX, 0)    // parse_uint32_t()
 DEFINE_PARSER(uint64_t, strtoul(optarg, &endptr, 10), UINT64_MAX, 0)    // parse_uint64_t()
@@ -204,13 +217,8 @@ int get_options(int argc, char **argv, swavgen_config_t *config)
                 print_channel_masks();
                 exit(0);
                 break;
-            case 'v':
-                printf(VERSION_STR);
-                exit(0);
-                break;
-            case 'h':
-                print_help();
-                exit(0);
+            case 'K':
+                config->no_list_chunk = true;
                 break;
             case 'n':
                 config->numerical = true;
@@ -220,6 +228,14 @@ int get_options(int argc, char **argv, swavgen_config_t *config)
                 break;
             case 'q':
                 config->quiet = true;
+                break;
+            case 'v':
+                printf(VERSION_STR);
+                exit(0);
+                break;
+            case 'h':
+                print_help();
+                exit(0);
                 break;
             case '?':
             default:
@@ -933,7 +949,7 @@ int fwrite_samples(FILE *file, void *encoded_samples, swavgen_config_t *config)
     return 0;
 }
 
-int write_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk, list_info_chunk_t *list_info_chunk)
 {
     (void) fact_chunk;
 
@@ -943,6 +959,10 @@ int write_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_
     size_t used_fmt_chunk = sizeof(*fmt_chunk) - unused_fmt_chunk;
 
     riff_chunk->chunk_size = (uint32_t) (sizeof(riff_chunk->waveID) + used_fmt_chunk + sizeof(*data_chunk) + (config->total_number_of_samples * config->bytes_per_sample) + config->padding);
+
+    if (config->no_list_chunk) {
+        riff_chunk->chunk_size += sizeof(*list_info_chunk);
+    }
 
     CHECK_WRITE(fwrite(riff_chunk, sizeof(riff_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(fmt_chunk,  used_fmt_chunk,  1, file), 1);
@@ -954,10 +974,14 @@ int write_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_
         CHECK_WRITE(fwrite(&padding, sizeof(padding), 1, file), 1);
     }
 
+    if (config->no_list_chunk) {
+        CHECK_WRITE(fwrite(list_info_chunk, sizeof(list_info_chunk_t), 1, file), 1);
+    }
+
     return 0;
 }
 
-int write_non_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_non_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk, list_info_chunk_t *list_info_chunk)
 {
     /* Calculating the unused format chunk members to fix the effect of padding */
     size_t unused_fmt_chunk = sizeof(fmt_chunk->wValidBitsPerSample) + sizeof(fmt_chunk->dwChannelMask) + sizeof(fmt_chunk->SubFormat);
@@ -965,6 +989,10 @@ int write_non_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, r
     size_t used_fmt_chunk = sizeof(*fmt_chunk) - unused_fmt_chunk;
 
     riff_chunk->chunk_size = (uint32_t) (sizeof(riff_chunk->waveID) + used_fmt_chunk + sizeof(*fact_chunk) + sizeof(*data_chunk) + (config->total_number_of_samples * config->bytes_per_sample) + config->padding);
+
+    if (config->no_list_chunk) {
+        riff_chunk->chunk_size += sizeof(*list_info_chunk);
+    }
 
     CHECK_WRITE(fwrite(riff_chunk, sizeof(riff_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(fmt_chunk,  used_fmt_chunk,  1, file), 1);
@@ -977,12 +1005,21 @@ int write_non_pcm(swavgen_config_t *config, FILE *file, void *encoded_samples, r
         CHECK_WRITE(fwrite(&padding, sizeof(padding), 1, file), 1);
     }
 
+    if (config->no_list_chunk) {
+        CHECK_WRITE(fwrite(list_info_chunk, sizeof(list_info_chunk_t), 1, file), 1);
+    }
+
     return 0;
 }
 
-int write_extensible(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_extensible(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk, list_info_chunk_t *list_info_chunk)
 {
+    (void) list_info_chunk;
     riff_chunk->chunk_size = (uint32_t) (sizeof(riff_chunk->waveID) + sizeof(*fmt_chunk) + sizeof(*fact_chunk) + sizeof(*data_chunk) + (config->total_number_of_samples * config->bytes_per_sample) + config->padding);
+
+    if (config->no_list_chunk) {
+        riff_chunk->chunk_size += sizeof(*list_info_chunk);
+    }
 
     CHECK_WRITE(fwrite(riff_chunk, sizeof(riff_chunk_t), 1, file), 1);
     CHECK_WRITE(fwrite(fmt_chunk,  sizeof(fmt_chunk_t),  1, file), 1);
@@ -995,15 +1032,20 @@ int write_extensible(swavgen_config_t *config, FILE *file, void *encoded_samples
         CHECK_WRITE(fwrite(&padding, sizeof(padding), 1, file), 1);
     }
 
+    if (config->no_list_chunk) {
+        CHECK_WRITE(fwrite(list_info_chunk, sizeof(list_info_chunk_t), 1, file), 1);
+    }
+
     return 0;
 }
 
-int write_raw(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk)
+int write_raw(swavgen_config_t *config, FILE *file, void *encoded_samples, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk, list_info_chunk_t *list_info_chunk)
 {
     (void) riff_chunk;
     (void) fmt_chunk;
     (void) fact_chunk;
     (void) data_chunk;
+    (void) list_info_chunk;
 
     CHECK_RET(fwrite_samples(file, encoded_samples, config));
 
@@ -1043,20 +1085,19 @@ const char* get_commentstr(comment_t *comment)
 
 void print_file_details(swavgen_config_t *config)
 {
-    printf("\n"
-           "File Name:       %-10s\n"
-           "Wave Type:       %-10s\n"
-           "Size:            %-10llu [Bytes]\n"
-           "Duration:        %-10.4f [s]\n"
-           "Encoding:        %-10s\n"
-           "Sampling Freq.:  %-10u [Hz]\n"
-           "Tone Freq.:      %-10.3f [Hz]\n"
-           "Wave Period:     %-10.4f [ms]\n"
-           "Phase:           %-10.4f [degrees]\n"
-           "Total Samples:   %-10llu\n"
-           "Channels:        %-10d\n"
-           "Sample Length:   %-10d [bits]\n"
-           "Valid Bits:      %-10d [bits]\n",
+    printf("File Name      : %-10s\n"
+           "Wave Type:     : %-10s\n"
+           "Size           : %-10llu [Bytes]\n"
+           "Duration       : %-10.4f [s]\n"
+           "Encoding       : %-10s\n"
+           "Sampling Freq. : %-10u [Hz]\n"
+           "Tone Freq.     : %-10.3f [Hz]\n"
+           "Wave Period    : %-10.4f [ms]\n"
+           "Phase          : %-10.4f [deg]\n"
+           "Total Samples  : %-10llu\n"
+           "Channels       : %-10d\n"
+           "Sample Length  : %-10d [bits]\n"
+           "Valid Bits     : %-10d [bits]\n",
            config->filename,
            get_wave_typestr(&config->type),
            config->size,
@@ -1072,28 +1113,26 @@ void print_file_details(swavgen_config_t *config)
            config->bytes_per_sample * 8);
 
     printf(config->encoding == WAVE_FORMAT_PCM ? 
-           "Representation:\t%s\n" : "\r",
+           "Representation : %s\n" : "\r",
            get_representationstr(&config->representation));
 
     printf(config->note != 0.0f ? 
-           "Music Note:      %s\n" : "\r",
+           "Music Note     : %s\n" : "\r",
            get_notestr(&config->note));
 
     printf(config->limiter ?
-            "Limiter:         On\n" : "Limiter:         Off\n");
+            "Limiter        : On\n" : "Limiter        : Off\n");
 
     printf(config->approx != 0 ? 
-           "Approximation:   %lld\n" : "\r",
+           "Approximation  : %lld\n" : "\r",
            config->approx);
 
     printf(config->extensible == 1 ?
-           "Channel Mask:    %s\n" : "\r",
+           "Channel Mask   : %s\n" : "\r",
            get_channel_maskstr(&config->channel_mask));
 
-    printf("Comment:         %s\n",
+    printf("Comment        : %s\n",
             get_commentstr(&config->comment_code));
-
-    printf("\n");
 }
 
 void print_help(void)
@@ -1151,8 +1190,8 @@ void print_channel_masks(void)
 // TODO: Implement more formats like IMA ADPCM, GSM, etc. ADD GitHUB issue for this after merge to main
 // TODO: Add tool details to the generated .wav file.
 // TODO: add docs with equations nad sources. Maybe have an APPENDIX.md
-// TODO: PWM
 // TODO: Confirm wave generation
+// TODO: flag for no LIST INFO chunk. Also add size of chunks to the main RIFF chunk
 
 int main(int argc, char **argv)
 {
@@ -1161,6 +1200,7 @@ int main(int argc, char **argv)
     fmt_chunk_t fmt_chunk = {0};
     fact_chunk_t fact_chunk = {0};
     data_chunk_t data_chunk = {0};
+    list_info_chunk_t list_info_chunk = init_list_info();
 
     CHECK_ERR(get_options(argc, argv, &config));
 
@@ -1215,10 +1255,6 @@ int main(int argc, char **argv)
         _setmode(_fileno(stdout), _O_BINARY);
     }
 #endif
-    // init func for a list_info_chunk
-    // make note that it's actually two chunks in one struct
-    // pass chunk into write()
-    // do checks on whether to write chunk or not
 
     /* Output the chunks */
     CHECK_ERR(config.write(
@@ -1228,7 +1264,8 @@ int main(int argc, char **argv)
                 &riff_chunk,
                 &fmt_chunk,
                 &fact_chunk,
-                &data_chunk)
+                &data_chunk,
+                &list_info_chunk)
             );
 
 

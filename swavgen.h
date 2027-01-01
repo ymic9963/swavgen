@@ -40,7 +40,9 @@
                     "This is free software: you are free to change and redistribute it.\n"\
                     "There is NO WARRANTY, to the extent permitted by law.\n"\
 
-#define	VERSION_STR "swavgen v2.0.0\n"\
+#define VERSION_STR_SHORT "swavgen v2.0.0"
+
+#define	VERSION_STR VERSION_STR_SHORT"\n"\
                     "Copyright (C) 2027 Yiannis Michael (ymic9963)\n" \
                     "License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>\n" \
                     "This is free software: you are free to change and redistribute it.\n"\
@@ -197,13 +199,14 @@
     X("extensible",          no_argument,       'x', "Use WAV Extensible format")\
     X("numerical",           no_argument,       'n', "Write numerical data. Set -r/--raw as well to skip header output")\
     X("quiet",               no_argument,       'q', "Silence the final output details")\
-    X("raw",                 no_argument,       'R', "Output only the data without a WAV header or padding")\
+    X("raw",                 no_argument,       'R', "Output only the data without a WAV header, padding, or LIST chunk")\
     X("limiter",             no_argument,       'L', "Limit the wave samples between -1/+1")\
     X("channel-mask-list",   no_argument,       'C', "Print the available channel masks")\
+    X("no-list-chunk",       no_argument,       'K', "Don't write a LIST INFO chunk containing swavgen and version in ISFT tag")\
     X("version",             no_argument,       'v', "Version info")\
     X("help",                no_argument,       'h', "Print this page")
 
-#define GETOPT_OPTIONS "f:w:e:T:s:d:N:a:l:r:c:o:b:m:p:u:P:xnqRLCvh"
+#define GETOPT_OPTIONS "f:w:e:T:s:d:N:a:l:r:c:o:b:m:p:u:P:xnqRLCKvh"
 
 #define X(long, arg, short, desc) {long, arg, NULL, short},
 static struct option long_options[] = {
@@ -212,19 +215,33 @@ static struct option long_options[] = {
 };
 #undef X
 
+typedef struct Tag_Chunk {
+    char tagID[4];
+    uint32_t tag_size;
+    char text[16];   // can be any size text
+    // padding can added if tag size is odd
+}tag_chunk_t;
+
+typedef struct LIST_INFO_Chunk {
+    char chunkID[4];              // "LIST"
+    uint32_t chunk_size;
+    char list_type[4];            // "INFO"
+    tag_chunk_t tags;
+}list_info_chunk_t;
+
 /* data Chunk */
 // FIX: Fit sampled_data into the struct.
 typedef struct Data_Chunk {
     char chunkID[4];              // "data"
     uint32_t chunk_size;
-} data_chunk_t;
+}data_chunk_t;
 
 /* fact Chunk */
 typedef struct Fact_Chunk {
     char chunkID[4];              // "fact"
     uint32_t chunk_size;
     uint32_t dwSampleLength;
-} fact_chunk_t;
+}fact_chunk_t;
 
 /* Full format chunk */
 typedef struct Format_Chunk {
@@ -240,7 +257,7 @@ typedef struct Format_Chunk {
     uint16_t wValidBitsPerSample;
     uint32_t dwChannelMask;
     uint8_t SubFormat[16];
-} fmt_chunk_t;
+}fmt_chunk_t;
 
 /* Main RIFF chunk */
 typedef struct RIFF_Chunk {
@@ -582,7 +599,7 @@ typedef struct SwavgenConfig {
     encoding_t encoding;
     uint16_t valid_bits;
     channel_mask_t channel_mask;
-    uint8_t padding; // added if data chunk size is odd
+    uint8_t padding;    // added if data chunk size is odd
 
     /* Number of waves used for approximation */ 
     uint64_t approx;
@@ -596,17 +613,19 @@ typedef struct SwavgenConfig {
     bool limiter;
     bool quiet;
     bool numerical;
+    bool no_list_chunk;
 
     /* Function members */
     void (*set_header)(swavgen_config_t*, riff_chunk_t*, fmt_chunk_t*, fact_chunk_t*, data_chunk_t*);
     double (*eqn)(swavgen_config_t*, size_t, size_t);
     int (*encode)(swavgen_config_t*, double*, void**);
     int (*fgen)(swavgen_config_t*);
-    int (*write)(swavgen_config_t*, FILE*, void*, riff_chunk_t*, fmt_chunk_t*, fact_chunk_t*, data_chunk_t*);
+    int (*write)(swavgen_config_t*, FILE*, void*, riff_chunk_t*, fmt_chunk_t*, fact_chunk_t*, data_chunk_t*, list_info_chunk_t*);
     int (*fprintfs)(FILE*, void*, size_t n); // fprintf sample
 } swavgen_config_t;
 
 swavgen_config_t init_config(void);
+list_info_chunk_t init_list_info(void);
 
 uint8_t parse_uint8_t(char *_optarg);
 uint32_t parse_uint32_t(char *_optarg);
@@ -639,7 +658,7 @@ static inline double eqn_saw_approx(swavgen_config_t *config, size_t n, size_t k
 static inline void limiter(double **samples, size_t N);
 static inline int8_t sgn(double x);
 
-void set_header_pcm(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+void set_header_pcm(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t *fact_chunk, data_chunk_t *data_chunk);
 int fprintfs_pcm_8bit_signed(FILE *file, void *encoded_samples, size_t n);
 int fprintfs_pcm_16bit_signed(FILE *file, void *encoded_samples, size_t n);
 int fprintfs_pcm_24bit_signed(FILE *file, void *encoded_samples, size_t n);
@@ -666,31 +685,31 @@ void encode_pcm_16bit_unsigned(swavgen_config_t *config, double *samples, void *
 void encode_pcm_24bit_unsigned(swavgen_config_t *config, double *samples, void **encoded_samples);
 void encode_pcm_32bit_unsigned(swavgen_config_t *config, double *samples, void **encoded_samples);
 
-void set_header_ieee_float(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+void set_header_ieee_float(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t *fact_chunk, data_chunk_t *data_chunk);
 int fprintfs_ieee_float_32bit(FILE *file, void *encoded_samples, size_t n);
 int fprintfs_ieee_float_64bit(FILE *file, void *encoded_samples, size_t n);
 int encode_ieee_float(swavgen_config_t *config, double *samples, void **encoded_samples);
 void encode_ieee_float_32bit(swavgen_config_t *config, double *samples, void **encoded_samples);
 void encode_ieee_float_64bit(swavgen_config_t *config, double *samples, void **encoded_samples);
 
-void set_header_a_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+void set_header_a_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t *fact_chunk, data_chunk_t *data_chunk);
 int fprintfs_companding(FILE *file, void *encoded_samples, size_t n);
 int8_t convert_pcm_16bit_signed_to_a_law(int16_t x);
 int encode_companding(swavgen_config_t *config, double *samples, void **encoded_samples);
 void encode_a_law(swavgen_config_t *config, double *samples, void **encoded_samples);
 
-void set_header_mu_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+void set_header_mu_law(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t *fact_chunk, data_chunk_t *data_chunk);
 int8_t convert_pcm_16bit_signed_to_mu_law(int16_t x);
 void encode_mu_law(swavgen_config_t *config, double *samples, void **encoded_samples);
 
-void set_header_extensible(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+void set_header_extensible(swavgen_config_t *config, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t *fact_chunk, data_chunk_t *data_chunk);
 
 int fwrite_samples(FILE *file, void *sampled_data, swavgen_config_t *config);
 
-int write_pcm(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
-int write_non_pcm(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
-int write_extensible(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
-int write_raw(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t* fact_chunk, data_chunk_t* data_chunk);
+int write_pcm(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t *fact_chunk, data_chunk_t *data_chunk, list_info_chunk_t *list_info_chunk);
+int write_non_pcm(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t *fact_chunk, data_chunk_t *data_chunk, list_info_chunk_t *list_info_chunk);
+int write_extensible(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t *fact_chunk, data_chunk_t *data_chunk, list_info_chunk_t *list_info_chunk);
+int write_raw(swavgen_config_t *config, FILE *file, void *sampled_data, riff_chunk_t *riff_chunk, fmt_chunk_t *fmt_chunk, fact_chunk_t *fact_chunk, data_chunk_t *data_chunk, list_info_chunk_t *list_info_chunk);
 
 __attribute__((format(strftime, 1, 0))) char *get_strftime_string(char *str);
 
